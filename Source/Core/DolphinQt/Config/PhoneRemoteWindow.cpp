@@ -129,7 +129,6 @@ void PhoneRemoteWindow::CreateWidgets()
   m_url = new QLabel;
   m_url->setAlignment(Qt::AlignCenter);
   m_url->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  m_url->setWordWrap(true);
 
   m_error = new QLabel;
   m_error->setWordWrap(true);
@@ -265,8 +264,12 @@ void PhoneRemoteWindow::UpdateQrCode(const std::string& url)
   if (url == m_shown_url)
     return;
   m_shown_url = url;
-  m_qr->setPixmap(QPixmap::fromImage(RenderQrCode(url)));
+  const QPixmap pixmap = QPixmap::fromImage(RenderQrCode(url));
+  m_qr->setPixmap(pixmap);
+  // Reserve the image's real size and grow the dialog, so the URL below is never covered.
+  m_qr->setMinimumSize(pixmap.size());
   m_url->setText(QString::fromStdString(url));
+  adjustSize();
 }
 
 void PhoneRemoteWindow::ApplyProfile(int slot)
