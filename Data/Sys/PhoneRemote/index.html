@@ -25,25 +25,54 @@
       <span id="rtt" class="rtt">-- ms</span>
     </header>
 
-    <div class="btn big a" data-button="A">A</div>
+    <!-- Phone upright: pointing and motion games. -->
+    <div class="layout portrait">
+      <div class="btn big a" data-button="A">A</div>
 
-    <div class="strip">
-      <div class="btn small" data-button="Minus">−</div>
-      <div class="btn small" data-button="Home">Home</div>
-      <div class="btn small" data-button="Plus">+</div>
-      <div class="btn small" data-button="One">1</div>
-      <div class="btn small" data-button="Two">2</div>
+      <div class="strip">
+        <div class="btn small" data-button="Minus">−</div>
+        <div class="btn small" data-button="Home">Home</div>
+        <div class="btn small" data-button="Plus">+</div>
+        <div class="btn small" data-button="One">1</div>
+        <div class="btn small" data-button="Two">2</div>
+      </div>
+      <div class="strip">
+        <div class="btn small" data-button="Left">◀</div>
+        <div class="btn small" data-button="Up">▲</div>
+        <div class="btn small" data-button="Down">▼</div>
+        <div class="btn small" data-button="Right">▶</div>
+      </div>
+
+      <div class="btn big b" data-button="B">B</div>
+
+      <div class="btn footer" data-button="Recenter">Recentrar mira</div>
     </div>
-    <div class="strip">
-      <div class="btn small" data-button="Left">◀</div>
-      <div class="btn small" data-button="Up">▲</div>
-      <div class="btn small" data-button="Down">▼</div>
-      <div class="btn small" data-button="Right">▶</div>
+
+    <!-- Phone turned sideways, like a Wii Remote held sideways (Mario Kart, arcade games).
+         Directions are as seen on screen: on a sideways Wii Remote the D-pad turns with it. -->
+    <div class="layout landscape">
+      <div class="dpad">
+        <div class="btn" data-button="Right" style="grid-area: up">▲</div>
+        <div class="btn" data-button="Left" style="grid-area: down">▼</div>
+        <div class="btn" data-button="Up" style="grid-area: left">◀</div>
+        <div class="btn" data-button="Down" style="grid-area: right">▶</div>
+      </div>
+      <div class="middle">
+        <div class="row">
+          <div class="btn small" data-button="Minus">−</div>
+          <div class="btn small" data-button="Home">Home</div>
+          <div class="btn small" data-button="Plus">+</div>
+        </div>
+        <div class="row">
+          <div class="btn small" data-button="A">A</div>
+          <div class="btn small" data-button="B">B</div>
+        </div>
+      </div>
+      <div class="face">
+        <div class="btn round" data-button="One">1</div>
+        <div class="btn round" data-button="Two">2</div>
+      </div>
     </div>
-
-    <div class="btn big b" data-button="B">B</div>
-
-    <div class="btn footer" data-button="Recenter">Recentrar mira</div>
 
     <div id="overlay" class="overlay" hidden>
       <p id="overlay-text"></p>

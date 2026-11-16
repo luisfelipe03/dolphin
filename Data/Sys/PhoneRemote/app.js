@@ -298,6 +298,25 @@ function setupButtons() {
     el.addEventListener("pointerleave", release);
   });
   document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // Safari ignores user-scalable=no: block double-tap zoom and pinch on the controller.
+  const pad = $("pad");
+  const block = (e) => {
+    if (!(e.target instanceof HTMLButtonElement))
+      e.preventDefault();
+  };
+  pad.addEventListener("touchstart", block, { passive: false });
+  pad.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+  pad.addEventListener("touchend", block, { passive: false });
+  pad.addEventListener("dblclick", (e) => e.preventDefault());
+  ["gesturestart", "gesturechange", "gestureend"].forEach((name) =>
+    document.addEventListener(name, (e) => e.preventDefault(), { passive: false }));
+
+  // Turning the phone swaps layouts under the fingers: release everything.
+  window.addEventListener("orientationchange", () => {
+    state.pointers.clear();
+    updateButtons();
+  });
 }
 
 // ---------- Motion ----------
@@ -327,12 +346,23 @@ function onMotion(event) {
   const ios = isIOS();
   const s = ios ? -1 : 1;
   const rad = Math.PI / 180;
-  const ax = s * g.x, ay = s * g.y, az = s * g.z;
-  const rx = (ios ? r.alpha : r.beta) * rad;
-  const ry = (ios ? r.beta : r.gamma) * rad;
-  const rz = (ios ? r.gamma : r.alpha) * rad;
+  let ax = s * g.x, ay = s * g.y, az = s * g.z;
+  let rx = (ios ? r.alpha : r.beta) * rad;
+  let ry = (ios ? r.beta : r.gamma) * rad;
+  let rz = (ios ? r.gamma : r.alpha) * rad;
 
-  updateHold(ay, az, Math.hypot(rx, ry, rz));
+  // Sideways: the phone is a Wii Remote held sideways (top edge to the left), so device axes
+  // are the remote's axes. Turned the other way, rotate 180° about the screen normal.
+  const angle = screenAngle();
+  if (angle === 90 || angle === 270) {
+    if (angle === 270) {
+      ax = -ax; ay = -ay; rx = -rx; ry = -ry;
+    }
+    state.hold = HOLD_FLAT;
+    state.holdCandidateSince = 0;
+  } else {
+    updateHold(ay, az, Math.hypot(rx, ry, rz));
+  }
 
   const m = state.motion;
   m.left = -ax;
@@ -349,6 +379,13 @@ function onMotion(event) {
     m.rollLeft = -ry;
   }
   sendInput();
+}
+
+// 0 upright, 90 turned counter-clockwise (top edge left), 270 turned clockwise.
+function screenAngle() {
+  const a = typeof window.orientation === "number" ? window.orientation :
+    (screen.orientation ? screen.orientation.angle : 0);
+  return ((a % 360) + 360) % 360;
 }
 
 function updateHold(ay, az, rotationSpeed) {

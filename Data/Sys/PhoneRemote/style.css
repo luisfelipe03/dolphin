@@ -191,3 +191,87 @@ body {
   text-align: center;
   font-size: 20px;
 }
+
+/* Layouts: one for the phone upright, one for the phone turned sideways. */
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.layout.landscape {
+  display: none;
+}
+
+@media (orientation: landscape) {
+  .layout.portrait {
+    display: none;
+  }
+
+  .layout.landscape {
+    display: grid;
+    grid-template-columns: 1.3fr 0.8fr 1.3fr;
+    align-items: center;
+    gap: 16px;
+  }
+}
+
+.dpad {
+  display: grid;
+  grid-template-areas:
+    ".    up    ."
+    "left .     right"
+    ".    down  .";
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 4px;
+  width: min(100%, 72vh);
+  aspect-ratio: 1;
+  justify-self: center;
+}
+
+.dpad .btn {
+  border-radius: 12px;
+  font-size: 26px;
+}
+
+.middle {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.middle .row {
+  display: flex;
+  gap: 8px;
+}
+
+.middle .btn {
+  flex: 1;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.face {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+}
+
+.btn.round {
+  width: min(40vh, 15vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-size: 40px;
+}
+
+/* No browser gestures anywhere on the controller: no double-tap zoom, pinch or scroll. */
+#pad,
+#pad * {
+  touch-action: none;
+}
