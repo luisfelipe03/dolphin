@@ -87,6 +87,19 @@ TEST(PhoneRemoteProtocol, ParsesInput)
   EXPECT_EQ(frame.gyro_yaw_left, 0.75f);
 }
 
+// The second byte is how long the motion sample lasted, in units of 0.25 ms.
+TEST(PhoneRemoteProtocol, InputCarriesSampleDuration)
+{
+  auto payload = MakeInput(0, {0, 0, 0, 0, 0, 0});
+  EXPECT_EQ(ParseInputOrFail(payload).dt, 0.0f);
+
+  payload[1] = 64;
+  EXPECT_FLOAT_EQ(ParseInputOrFail(payload).dt, 0.016f);
+
+  payload[1] = 255;
+  EXPECT_FLOAT_EQ(ParseInputOrFail(payload).dt, 0.06375f);
+}
+
 TEST(PhoneRemoteProtocol, ParsesPingAndRtt)
 {
   std::vector<u8> ping{0x03};

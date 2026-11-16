@@ -3,7 +3,9 @@
 
 #include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #include <string_view>
 
@@ -27,16 +29,19 @@ namespace
 class ButtonInput final : public Core::Device::Input
 {
 public:
-  ButtonInput(const char* name, const u16& buttons, u16 mask)
-      : m_name(name), m_buttons(buttons), m_mask(mask)
+  ButtonInput(const char* name, const Device& device, u16 mask)
+      : m_name(name), m_device(device), m_mask(mask)
   {
   }
   std::string GetName() const override { return m_name; }
-  ControlState GetState() const override { return (m_buttons & m_mask) != 0 ? 1.0 : 0.0; }
+  ControlState GetState() const override
+  {
+    return (m_device.GetState().buttons & m_mask) != 0 ? 1.0 : 0.0;
+  }
 
 private:
   const char* const m_name;
-  const u16& m_buttons;
+  const Device& m_device;
   const u16 m_mask;
 };
 
@@ -44,17 +49,18 @@ private:
 class MotionInput final : public Core::Device::Input
 {
 public:
-  MotionInput(const char* name, const float& value, ControlState sign)
-      : m_name(name), m_value(value), m_sign(sign)
+  MotionInput(const char* name, const Device& device, float InputFrame::* value, ControlState sign)
+      : m_name(name), m_device(device), m_value(value), m_sign(sign)
   {
   }
   std::string GetName() const override { return m_name; }
-  ControlState GetState() const override { return m_sign * m_value; }
+  ControlState GetState() const override { return m_sign * (m_device.GetState().*m_value); }
   bool IsDetectable() const override { return false; }
 
 private:
   const char* const m_name;
-  const float& m_value;
+  const Device& m_device;
+  float InputFrame::* const m_value;
   const ControlState m_sign;
 };
 
@@ -68,6 +74,11 @@ public:
 private:
   SlotIO& m_io;
 };
+
+// Pending rotation spanning more than this is reported at once instead of being played back.
+constexpr double MAX_BACKLOG = 0.05;
+// Longest interval between two updates that still counts as continuous polling.
+constexpr double MAX_POLL_GAP = 0.1;
 
 class InputBackend;
 
@@ -215,34 +226,39 @@ private:
 Device::Device(int slot, std::shared_ptr<SlotIO> io) : m_slot(slot), m_io(std::move(io))
 {
   using enum Button;
-  AddInput(new ButtonInput("A", m_state.buttons, A));
-  AddInput(new ButtonInput("B", m_state.buttons, B));
-  AddInput(new ButtonInput("1", m_state.buttons, One));
-  AddInput(new ButtonInput("2", m_state.buttons, Two));
-  AddInput(new ButtonInput("-", m_state.buttons, Minus));
-  AddInput(new ButtonInput("+", m_state.buttons, Plus));
-  AddInput(new ButtonInput("Home", m_state.buttons, Home));
-  AddInput(new ButtonInput("Up", m_state.buttons, Up));
-  AddInput(new ButtonInput("Down", m_state.buttons, Down));
-  AddInput(new ButtonInput("Left", m_state.buttons, Left));
-  AddInput(new ButtonInput("Right", m_state.buttons, Right));
-  AddInput(new ButtonInput("Recenter", m_state.buttons, Recenter));
+  AddInput(new ButtonInput("A", *this, A));
+  AddInput(new ButtonInput("B", *this, B));
+  AddInput(new ButtonInput("1", *this, One));
+  AddInput(new ButtonInput("2", *this, Two));
+  AddInput(new ButtonInput("-", *this, Minus));
+  AddInput(new ButtonInput("+", *this, Plus));
+  AddInput(new ButtonInput("Home", *this, Home));
+  AddInput(new ButtonInput("Up", *this, Up));
+  AddInput(new ButtonInput("Down", *this, Down));
+  AddInput(new ButtonInput("Left", *this, Left));
+  AddInput(new ButtonInput("Right", *this, Right));
+  AddInput(new ButtonInput("Recenter", *this, Recenter));
 
-  AddInput(new MotionInput("Accel Up", m_state.accel_up, 1));
-  AddInput(new MotionInput("Accel Down", m_state.accel_up, -1));
-  AddInput(new MotionInput("Accel Left", m_state.accel_left, 1));
-  AddInput(new MotionInput("Accel Right", m_state.accel_left, -1));
-  AddInput(new MotionInput("Accel Forward", m_state.accel_forward, 1));
-  AddInput(new MotionInput("Accel Backward", m_state.accel_forward, -1));
+  AddInput(new MotionInput("Accel Up", *this, &InputFrame::accel_up, 1));
+  AddInput(new MotionInput("Accel Down", *this, &InputFrame::accel_up, -1));
+  AddInput(new MotionInput("Accel Left", *this, &InputFrame::accel_left, 1));
+  AddInput(new MotionInput("Accel Right", *this, &InputFrame::accel_left, -1));
+  AddInput(new MotionInput("Accel Forward", *this, &InputFrame::accel_forward, 1));
+  AddInput(new MotionInput("Accel Backward", *this, &InputFrame::accel_forward, -1));
 
-  AddInput(new MotionInput("Gyro Pitch Up", m_state.gyro_pitch_up, 1));
-  AddInput(new MotionInput("Gyro Pitch Down", m_state.gyro_pitch_up, -1));
-  AddInput(new MotionInput("Gyro Roll Left", m_state.gyro_roll_left, 1));
-  AddInput(new MotionInput("Gyro Roll Right", m_state.gyro_roll_left, -1));
-  AddInput(new MotionInput("Gyro Yaw Left", m_state.gyro_yaw_left, 1));
-  AddInput(new MotionInput("Gyro Yaw Right", m_state.gyro_yaw_left, -1));
+  AddInput(new MotionInput("Gyro Pitch Up", *this, &InputFrame::gyro_pitch_up, 1));
+  AddInput(new MotionInput("Gyro Pitch Down", *this, &InputFrame::gyro_pitch_up, -1));
+  AddInput(new MotionInput("Gyro Roll Left", *this, &InputFrame::gyro_roll_left, 1));
+  AddInput(new MotionInput("Gyro Roll Right", *this, &InputFrame::gyro_roll_left, -1));
+  AddInput(new MotionInput("Gyro Yaw Left", *this, &InputFrame::gyro_yaw_left, 1));
+  AddInput(new MotionInput("Gyro Yaw Right", *this, &InputFrame::gyro_yaw_left, -1));
 
   AddOutput(new MotorOutput(*m_io));
+}
+
+const InputFrame& Device::GetState() const
+{
+  return m_channels[static_cast<size_t>(ControllerInterface::GetCurrentInputChannel())].state;
 }
 
 std::string Device::GetName() const
@@ -267,8 +283,95 @@ int Device::GetSortPriority() const
 
 Core::DeviceRemoval Device::UpdateInput()
 {
-  m_state = m_io->GetFrame();
+  ChannelState& channel =
+      m_channels[static_cast<size_t>(ControllerInterface::GetCurrentInputChannel())];
+  const auto now = std::chrono::steady_clock::now();
+  // Unknown on the first update; UpdateInput() then plays samples back at their own pace.
+  double elapsed = 0;
+  if (channel.updated)
+    elapsed =
+        std::min(std::chrono::duration<double>(now - channel.last_update).count(), MAX_POLL_GAP);
+  channel.last_update = now;
+  channel.updated = true;
+
+  UpdateInput(elapsed);
   return Core::DeviceRemoval::Keep;
+}
+
+void Device::UpdateInput(double elapsed_seconds)
+{
+  ChannelState& channel =
+      m_channels[static_cast<size_t>(ControllerInterface::GetCurrentInputChannel())];
+
+  const MotionBatch batch = m_io->GetFramesSince(channel.epoch, channel.sequence);
+  if (batch.epoch != channel.epoch)
+  {
+    channel.pending_rotation = {};
+    channel.pending_time = 0;
+    channel.epoch = batch.epoch;
+  }
+  channel.sequence = batch.sequence;
+
+  // Buttons and acceleration: the latest values...
+  InputFrame state = batch.latest;
+
+  // ...except that, among the samples that arrived since the last update, the one with the
+  // strongest acceleration wins, so the peak of a swing is not replaced by a calmer sample.
+  double strongest = -1;
+  for (size_t i = 0; i < batch.count; ++i)
+  {
+    const InputFrame& frame = batch.frames[i];
+    if (frame.dt <= 0)
+      continue;
+
+    channel.pending_rotation[0] += static_cast<double>(frame.gyro_pitch_up) * frame.dt;
+    channel.pending_rotation[1] += static_cast<double>(frame.gyro_roll_left) * frame.dt;
+    channel.pending_rotation[2] += static_cast<double>(frame.gyro_yaw_left) * frame.dt;
+    channel.pending_time += frame.dt;
+
+    const double magnitude = std::hypot(frame.accel_up, frame.accel_left, frame.accel_forward);
+    const double deviation = std::abs(magnitude - NEUTRAL_ACCEL_UP);
+    if (deviation > strongest)
+    {
+      strongest = deviation;
+      state.accel_up = frame.accel_up;
+      state.accel_left = frame.accel_left;
+      state.accel_forward = frame.accel_forward;
+    }
+  }
+
+  // Rotation: report the pending rotation as an angular velocity over this update's interval,
+  // so that the total rotation the game integrates equals what the phone measured, however
+  // unevenly the samples arrived.
+  std::array<double, 3> rate{};
+  if (channel.pending_time > 0)
+  {
+    const double elapsed = elapsed_seconds > 0 ? elapsed_seconds : channel.pending_time;
+    // Normally play samples back over their own duration. If too much piled up (a network
+    // stall), report it all now rather than lag behind.
+    double fraction = std::min(1.0, elapsed / channel.pending_time);
+    if (channel.pending_time - elapsed > MAX_BACKLOG)
+      fraction = 1.0;
+
+    for (size_t i = 0; i < rate.size(); ++i)
+    {
+      const double rotation = channel.pending_rotation[i] * fraction;
+      rate[i] = std::clamp(rotation / elapsed, -static_cast<double>(MAX_GYRO),
+                           static_cast<double>(MAX_GYRO));
+      channel.pending_rotation[i] -= rotation;
+    }
+    channel.pending_time -= channel.pending_time * fraction;
+    if (channel.pending_time < 1e-9)
+    {
+      channel.pending_rotation = {};
+      channel.pending_time = 0;
+    }
+  }
+  state.gyro_pitch_up = static_cast<float>(rate[0]);
+  state.gyro_roll_left = static_cast<float>(rate[1]);
+  state.gyro_yaw_left = static_cast<float>(rate[2]);
+
+  channel.state = state;
 }
 
 std::unique_ptr<ciface::InputBackend> CreateInputBackend(ControllerInterface* controller_interface)

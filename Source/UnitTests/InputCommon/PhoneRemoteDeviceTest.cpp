@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/SlotIO.h"
 
@@ -40,6 +41,18 @@ const std::vector<std::string> INPUT_NAMES{
     "Gyro Yaw Left",
     "Gyro Yaw Right",
 };
+
+constexpr double SAMPLE_DT = 0.016;
+
+// A motion sample lasting SAMPLE_DT.
+InputFrame Motion(float gyro_yaw_left, float accel_forward = 0)
+{
+  InputFrame frame;
+  frame.gyro_yaw_left = gyro_yaw_left;
+  frame.accel_forward = accel_forward;
+  frame.dt = static_cast<float>(SAMPLE_DT);
+  return frame;
+}
 
 double State(const Device& device, std::string_view name)
 {
@@ -94,16 +107,112 @@ TEST(PhoneRemoteDevice, MotionPairsAreSigned)
   auto io = std::make_shared<SlotIO>();
   Device device(0, io);
 
-  InputFrame frame;
-  frame.accel_up = 3;
-  frame.gyro_yaw_left = -2;
-  io->SetFrame(frame);
-  device.UpdateInput();
+  io->SetFrame(Motion(-2, 3));
+  device.UpdateInput(SAMPLE_DT);
 
-  EXPECT_DOUBLE_EQ(State(device, "Accel Up"), 3);
-  EXPECT_DOUBLE_EQ(State(device, "Accel Down"), -3);
-  EXPECT_DOUBLE_EQ(State(device, "Gyro Yaw Left"), -2);
-  EXPECT_DOUBLE_EQ(State(device, "Gyro Yaw Right"), 2);
+  EXPECT_DOUBLE_EQ(State(device, "Accel Forward"), 3);
+  EXPECT_DOUBLE_EQ(State(device, "Accel Backward"), -3);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), -2, 1e-6);
+  EXPECT_NEAR(State(device, "Gyro Yaw Right"), 2, 1e-6);
+}
+
+// Two samples arriving between two polls: the rotation of both must be reported, not just the
+// last one, or gyro pointing drifts.
+TEST(PhoneRemoteDevice, RotationOfEverySampleIsKept)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  io->SetFrame(Motion(3));
+  io->SetFrame(Motion(1));
+  device.UpdateInput(2 * SAMPLE_DT);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 2, 1e-6);  // (3 + 1) * SAMPLE_DT over 2 * SAMPLE_DT
+
+  // Nothing new arrived: no rotation is reported twice.
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 0, 1e-6);
+}
+
+// Polls faster than the phone samples: each sample is spread over its own duration.
+TEST(PhoneRemoteDevice, SampleIsSpreadOverItsDuration)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  io->SetFrame(Motion(2));
+  for (int i = 0; i < 4; ++i)
+  {
+    device.UpdateInput(SAMPLE_DT / 4);
+    EXPECT_NEAR(State(device, "Gyro Yaw Left"), 2, 1e-4) << "poll " << i;
+  }
+  device.UpdateInput(SAMPLE_DT / 4);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 0, 1e-4);
+}
+
+// A burst after a network stall must not turn into lasting lag: the backlog is flushed.
+TEST(PhoneRemoteDevice, LargeBacklogIsFlushed)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  for (int i = 0; i < 10; ++i)
+    io->SetFrame(Motion(1));
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 10,
+              1e-4);  // all 10 * SAMPLE_DT of rotation, in one SAMPLE_DT
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 0, 1e-4);
+}
+
+// The swing peak may sit in a sample that a newer one replaced before the poll.
+TEST(PhoneRemoteDevice, AccelerationPeakIsNotLost)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  io->SetFrame(Motion(0, 30));
+  io->SetFrame(Motion(0, 0));
+  device.UpdateInput(2 * SAMPLE_DT);
+  EXPECT_DOUBLE_EQ(State(device, "Accel Forward"), 30);
+
+  // With nothing new, the latest sample stands.
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_DOUBLE_EQ(State(device, "Accel Forward"), 0);
+}
+
+// Buttons-only frames carry no duration and must not add rotation.
+TEST(PhoneRemoteDevice, ButtonFramesAddNoRotation)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  InputFrame frame = Motion(5);
+  frame.dt = 0;
+  frame.buttons = Button::A;
+  io->SetFrame(frame);
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_EQ(State(device, "A"), 1.0);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 0, 1e-6);
+}
+
+// Each input channel (hotkeys, emulated Bluetooth, ...) polls at its own rate and must see all
+// of the rotation.
+TEST(PhoneRemoteDevice, ChannelsAreIndependent)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+  io->SetFrame(Motion(2));
+
+  ControllerInterface::SetCurrentInputChannel(ciface::InputChannel::Host);
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 2, 1e-6);
+
+  ControllerInterface::SetCurrentInputChannel(ciface::InputChannel::Bluetooth);
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 2, 1e-6);
+
+  ControllerInterface::SetCurrentInputChannel(ciface::InputChannel::Host);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 2, 1e-6);
 }
 
 TEST(PhoneRemoteDevice, NeutralFrameReportsGravityOnly)
@@ -111,14 +220,15 @@ TEST(PhoneRemoteDevice, NeutralFrameReportsGravityOnly)
   auto io = std::make_shared<SlotIO>();
   Device device(0, io);
 
-  InputFrame busy;
+  InputFrame busy = Motion(5);
   busy.buttons = Button::B;
-  busy.gyro_pitch_up = 1;
   io->SetFrame(busy);
-  device.UpdateInput();
+  device.UpdateInput(SAMPLE_DT / 4);
 
+  // Rotation still waiting to be reported is dropped too.
   io->SetNeutral();
-  device.UpdateInput();
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_EQ(State(device, "Gyro Yaw Left"), 0.0);
   EXPECT_FLOAT_EQ(State(device, "Accel Up"), NEUTRAL_ACCEL_UP);
   EXPECT_EQ(State(device, "Accel Left"), 0.0);
   EXPECT_EQ(State(device, "Gyro Pitch Up"), 0.0);

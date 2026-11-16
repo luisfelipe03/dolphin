@@ -60,6 +60,7 @@ bool ReadClampedFloat(std::span<const u8> data, size_t offset, float limit, floa
 std::optional<ClientMessage> ParseInput(std::span<const u8> data)
 {
   InputFrame frame;
+  frame.dt = data[1] * DT_UNIT_SECONDS;
   frame.buttons = ReadU16(data, 2) & ALL_BUTTONS;
 
   const bool ok = ReadClampedFloat(data, 4, MAX_ACCEL, &frame.accel_up) &&

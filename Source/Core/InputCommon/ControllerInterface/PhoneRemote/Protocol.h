@@ -53,7 +53,12 @@ struct InputFrame
   float gyro_pitch_up = 0;
   float gyro_roll_left = 0;
   float gyro_yaw_left = 0;
+  // Seconds this motion sample covers. 0 for frames that only report a button change, which
+  // repeat the previous motion values and must not be counted as new motion.
+  float dt = 0;
 };
+// The wire carries the duration in one byte, in these units (0.25 ms, up to 63.75 ms).
+constexpr float DT_UNIT_SECONDS = 0.00025f;
 
 struct Hello
 {

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "Common/CommonTypes.h"
+#include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "InputCommon/ControllerInterface/CoreDevice.h"
 #include "InputCommon/ControllerInterface/InputBackend.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/Protocol.h"
@@ -36,12 +38,31 @@ public:
   std::optional<int> GetPreferredId() const override;
   int GetSortPriority() const override;
   Core::DeviceRemoval UpdateInput() override;
+  // Same, with the time since this input channel's previous update given explicitly.
+  void UpdateInput(double elapsed_seconds);
+
+  // What the inputs report on the calling thread's input channel.
+  const InputFrame& GetState() const;
 
 private:
+  // Dolphin polls devices from several "input channels" (hotkeys, emulated Bluetooth, ...) at
+  // different rates. Each one keeps its own account of the rotation it still has to report, the
+  // same way relative mouse input does.
+  struct ChannelState
+  {
+    InputFrame state;
+    u64 epoch = 0;
+    u64 sequence = 0;
+    // Rotation (rad) received but not reported yet, and the time (s) it spans.
+    std::array<double, 3> pending_rotation{};
+    double pending_time = 0;
+    std::chrono::steady_clock::time_point last_update{};
+    bool updated = false;
+  };
+
   const int m_slot;
   const std::shared_ptr<SlotIO> m_io;
-  // Snapshot read by the inputs; refreshed in UpdateInput().
-  InputFrame m_state;
+  std::array<ChannelState, static_cast<size_t>(ciface::InputChannel::Count)> m_channels;
 };
 
 std::unique_ptr<ciface::InputBackend> CreateInputBackend(ControllerInterface* controller_interface);
