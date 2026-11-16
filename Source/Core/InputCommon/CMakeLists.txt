@@ -177,6 +177,8 @@ if(UNIX AND NOT ANDROID)
   target_sources(inputcommon PRIVATE
     ControllerInterface/PhoneRemote/Protocol.cpp
     ControllerInterface/PhoneRemote/Protocol.h
+    ControllerInterface/PhoneRemote/SlotManager.cpp
+    ControllerInterface/PhoneRemote/SlotManager.h
     ControllerInterface/PhoneRemote/WebSocket.cpp
     ControllerInterface/PhoneRemote/WebSocket.h
   )
