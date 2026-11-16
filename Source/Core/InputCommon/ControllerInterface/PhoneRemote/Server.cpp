@@ -4,12 +4,15 @@
 #include "InputCommon/ControllerInterface/PhoneRemote/Server.h"
 
 #include <array>
+#include <cstring>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -203,6 +206,94 @@ std::string GeneratePairingToken()
   return token;
 }
 
+std::vector<LocalNetwork> GetLocalNetworks()
+{
+  std::vector<LocalNetwork> networks;
+  ifaddrs* interfaces = nullptr;
+  if (getifaddrs(&interfaces) != 0)
+    return networks;
+
+  for (const ifaddrs* it = interfaces; it; it = it->ifa_next)
+  {
+    if (!it->ifa_addr || !it->ifa_netmask || (it->ifa_flags & IFF_UP) == 0)
+      continue;
+    LocalNetwork network;
+    network.family = it->ifa_addr->sa_family;
+    if (network.family == AF_INET)
+    {
+      std::memcpy(network.address.data(),
+                  &reinterpret_cast<const sockaddr_in*>(it->ifa_addr)->sin_addr, 4);
+      std::memcpy(network.mask.data(),
+                  &reinterpret_cast<const sockaddr_in*>(it->ifa_netmask)->sin_addr, 4);
+    }
+    else if (network.family == AF_INET6)
+    {
+      std::memcpy(network.address.data(),
+                  &reinterpret_cast<const sockaddr_in6*>(it->ifa_addr)->sin6_addr, 16);
+      std::memcpy(network.mask.data(),
+                  &reinterpret_cast<const sockaddr_in6*>(it->ifa_netmask)->sin6_addr, 16);
+    }
+    else
+    {
+      continue;
+    }
+    networks.push_back(network);
+  }
+  freeifaddrs(interfaces);
+  return networks;
+}
+
+bool IsLocalPeer(const sockaddr* peer, std::span<const LocalNetwork> networks)
+{
+  int family;
+  std::array<u8, 16> address{};
+  size_t size;
+  if (peer->sa_family == AF_INET)
+  {
+    family = AF_INET;
+    size = 4;
+    std::memcpy(address.data(), &reinterpret_cast<const sockaddr_in*>(peer)->sin_addr, 4);
+  }
+  else if (peer->sa_family == AF_INET6)
+  {
+    const in6_addr& v6 = reinterpret_cast<const sockaddr_in6*>(peer)->sin6_addr;
+    if (IN6_IS_ADDR_LOOPBACK(&v6))
+      return true;
+    if (IN6_IS_ADDR_V4MAPPED(&v6))
+    {
+      // IPv4 client on a dual-stack socket.
+      family = AF_INET;
+      size = 4;
+      std::memcpy(address.data(), &v6.s6_addr[12], 4);
+    }
+    else
+    {
+      family = AF_INET6;
+      size = 16;
+      std::memcpy(address.data(), &v6, 16);
+    }
+  }
+  else
+  {
+    return false;
+  }
+
+  if (family == AF_INET && address[0] == 127)
+    return true;
+
+  for (const LocalNetwork& network : networks)
+  {
+    if (network.family != family)
+      continue;
+    bool match = true;
+    for (size_t i = 0; i < size && match; ++i)
+      match = ((address[i] ^ network.address[i]) & network.mask[i]) == 0;
+    if (match)
+      return true;
+  }
+  return false;
+}
+
 Server::Server(ServerConfig config, std::array<std::shared_ptr<SlotIO>, NUM_SLOTS> slots,
                std::function<void(int, SlotState)> on_slot_change)
     : m_config(std::move(config)), m_slots(std::move(slots)),
@@ -368,6 +459,17 @@ void Server::AcceptLoop()
     mbedtls_net_init(&client);
     if (mbedtls_net_accept(&m_tls->listen, &client, nullptr, 0, nullptr) != 0)
       continue;
+
+    sockaddr_storage peer{};
+    socklen_t peer_size = sizeof(peer);
+    if (getpeername(client.fd, reinterpret_cast<sockaddr*>(&peer), &peer_size) != 0 ||
+        !IsLocalPeer(reinterpret_cast<const sockaddr*>(&peer), GetLocalNetworks()))
+    {
+      WARN_LOG_FMT(CONTROLLERINTERFACE,
+                   "PhoneRemote: dropped a connection from outside the local network");
+      mbedtls_net_free(&client);
+      continue;
+    }
 
     std::lock_guard lock(m_mutex);
     if (m_connections.size() >= MAX_CONNECTIONS)

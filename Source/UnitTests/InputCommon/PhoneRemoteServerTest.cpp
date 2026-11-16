@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 
 #include <fmt/format.h>
@@ -394,6 +396,69 @@ TEST_F(PhoneRemoteServer, UpgradeFromOtherOriginIsRejected)
   ASSERT_TRUE(client.ok());
   EXPECT_EQ(client.Upgrade("https://evil.example"), 403);
   EXPECT_EQ(StateOf(0), SlotState::Free);
+}
+
+namespace
+{
+sockaddr_storage Peer(const char* ip)
+{
+  sockaddr_storage storage{};
+  auto* v4 = reinterpret_cast<sockaddr_in*>(&storage);
+  auto* v6 = reinterpret_cast<sockaddr_in6*>(&storage);
+  if (inet_pton(AF_INET, ip, &v4->sin_addr) == 1)
+    v4->sin_family = AF_INET;
+  else if (inet_pton(AF_INET6, ip, &v6->sin6_addr) == 1)
+    v6->sin6_family = AF_INET6;
+  return storage;
+}
+
+LocalNetwork Network(const char* ip, int prefix)
+{
+  LocalNetwork network;
+  const sockaddr_storage peer = Peer(ip);
+  if (peer.ss_family == AF_INET)
+  {
+    network.family = AF_INET;
+    std::memcpy(network.address.data(), &reinterpret_cast<const sockaddr_in*>(&peer)->sin_addr, 4);
+  }
+  else
+  {
+    network.family = AF_INET6;
+    std::memcpy(network.address.data(), &reinterpret_cast<const sockaddr_in6*>(&peer)->sin6_addr,
+                16);
+  }
+  for (int bit = 0; bit < prefix; ++bit)
+    network.mask[bit / 8] |= static_cast<u8>(0x80 >> (bit % 8));
+  return network;
+}
+
+bool Allowed(const char* ip, const std::vector<LocalNetwork>& networks)
+{
+  const sockaddr_storage peer = Peer(ip);
+  return IsLocalPeer(reinterpret_cast<const sockaddr*>(&peer), networks);
+}
+}  // namespace
+
+TEST(PhoneRemotePeers, OnlyLocalNetworksAreAccepted)
+{
+  const std::vector<LocalNetwork> networks{Network("192.168.1.101", 24),
+                                           Network("2804:18:6076:4e19::1", 64)};
+
+  EXPECT_TRUE(Allowed("192.168.1.50", networks));
+  EXPECT_TRUE(Allowed("2804:18:6076:4e19:aaaa:bbbb:cccc:dddd", networks));
+  // A dual-stack socket reports IPv4 peers as IPv4-mapped IPv6.
+  EXPECT_TRUE(Allowed("::ffff:192.168.1.50", networks));
+  // Loopback is always local.
+  EXPECT_TRUE(Allowed("127.0.0.1", networks));
+  EXPECT_TRUE(Allowed("::1", networks));
+
+  // The rest of the internet.
+  EXPECT_FALSE(Allowed("8.8.8.8", networks));
+  EXPECT_FALSE(Allowed("::ffff:8.8.8.8", networks));
+  EXPECT_FALSE(Allowed("192.168.2.50", networks));
+  EXPECT_FALSE(Allowed("2804:18:6076:4e20::1", networks));
+  EXPECT_FALSE(Allowed("2001:db8::1", networks));
+  EXPECT_FALSE(Allowed("192.168.1.50", {}));
 }
 
 TEST(PhoneRemotePairing, TokenIsRandomHex)

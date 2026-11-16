@@ -10,8 +10,12 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
+#include <vector>
+
+#include <sys/socket.h>
 
 #include "Common/CommonTypes.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/Certificate.h"
@@ -41,6 +45,20 @@ struct ServerConfig
 
 // 32 random lowercase hex characters.
 std::string GeneratePairingToken();
+
+// One subnet the computer is on: address and netmask (only the first 4 bytes for IPv4).
+struct LocalNetwork
+{
+  int family = 0;
+  std::array<u8, 16> address{};
+  std::array<u8, 16> mask{};
+};
+
+// Subnets of the interfaces that are up.
+std::vector<LocalNetwork> GetLocalNetworks();
+// True when `peer` is loopback or inside one of `networks`. The server listens on every address,
+// including global IPv6 ones, so anything from outside the local networks is dropped on accept.
+bool IsLocalPeer(const sockaddr* peer, std::span<const LocalNetwork> networks);
 
 // HTTPS + WebSocket server for the phone page. One thread accepts connections and each
 // connection runs on its own thread; every TLS operation on a connection happens on its thread.
