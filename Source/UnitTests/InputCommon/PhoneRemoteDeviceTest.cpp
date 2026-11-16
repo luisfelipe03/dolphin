@@ -164,6 +164,27 @@ TEST(PhoneRemoteDevice, LargeBacklogIsFlushed)
   EXPECT_NEAR(State(device, "Gyro Yaw Left"), 0, 1e-4);
 }
 
+// A channel that was not polled for a while (emulation paused) must not replay what the phone
+// did meanwhile: the pointer would jump when the game resumes.
+TEST(PhoneRemoteDevice, RotationFromBeforeALongPauseIsDropped)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  io->SetFrame(Motion(2));
+  device.UpdateInput(SAMPLE_DT);
+
+  for (int i = 0; i < 5; ++i)
+    io->SetFrame(Motion(3));
+  device.UpdateInput(1.0);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 0, 1e-6);
+
+  // Back to normal afterwards.
+  io->SetFrame(Motion(2));
+  device.UpdateInput(SAMPLE_DT);
+  EXPECT_NEAR(State(device, "Gyro Yaw Left"), 2, 1e-6);
+}
+
 // The swing peak may sit in a sample that a newer one replaced before the poll.
 TEST(PhoneRemoteDevice, AccelerationPeakIsNotLost)
 {

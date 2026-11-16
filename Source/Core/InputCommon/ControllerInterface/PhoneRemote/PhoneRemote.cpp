@@ -289,8 +289,7 @@ Core::DeviceRemoval Device::UpdateInput()
   // Unknown on the first update; UpdateInput() then plays samples back at their own pace.
   double elapsed = 0;
   if (channel.updated)
-    elapsed =
-        std::min(std::chrono::duration<double>(now - channel.last_update).count(), MAX_POLL_GAP);
+    elapsed = std::chrono::duration<double>(now - channel.last_update).count();
   channel.last_update = now;
   channel.updated = true;
 
@@ -314,6 +313,19 @@ void Device::UpdateInput(double elapsed_seconds)
 
   // Buttons and acceleration: the latest values...
   InputFrame state = batch.latest;
+
+  // This channel was not being polled (emulation paused, window in the background): whatever
+  // the phone did meanwhile is history, not motion to replay now.
+  if (elapsed_seconds > MAX_POLL_GAP)
+  {
+    channel.pending_rotation = {};
+    channel.pending_time = 0;
+    state.gyro_pitch_up = 0;
+    state.gyro_roll_left = 0;
+    state.gyro_yaw_left = 0;
+    channel.state = state;
+    return;
+  }
 
   // ...except that, among the samples that arrived since the last update, the one with the
   // strongest acceleration wins, so the peak of a swing is not replaced by a calmer sample.
