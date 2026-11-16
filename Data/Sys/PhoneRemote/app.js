@@ -10,7 +10,9 @@ const MSG = { HELLO: 0x01, INPUT: 0x02, PING: 0x03, RTT: 0x04 };
 const SERVER = { SLOT: 0x81, FULL: 0x82, RUMBLE: 0x83, PONG: 0x84, REPLACED: 0x85, RELEASED: 0x86 };
 
 const GRAVITY = 9.80665;
-const PING_INTERVAL_MS = 1000;
+// The server drops a phone that is silent for 2 s; ping often enough that a phone with no
+// motion sensor (buttons only) never gets close.
+const PING_INTERVAL_MS = 500;
 const PONG_TIMEOUT_MS = 2000;
 const SLOW_RTT_MS = 50;
 const RECONNECT_MIN_MS = 250;
@@ -18,6 +20,12 @@ const RECONNECT_MAX_MS = 2000;
 // After this many failed attempts without ever opening, suggest scanning the QR code again
 // (the browser does not expose the 403 a stale pairing code gets).
 const FAILED_OPENS_BEFORE_HINT = 4;
+// A motion sample's duration travels in one byte, in units of 0.25 ms.
+const DT_UNIT_MS = 0.25;
+const DT_MAX_MS = 255 * DT_UNIT_MS;
+const DEFAULT_SAMPLE_MS = 16;
+// No motion event this long after asking for the sensors means there are none.
+const MOTION_CHECK_MS = 1500;
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,10 +34,16 @@ const state = {
   id: null,
   socket: null,
   joined: false,
+  // Stopped for good (room full, replaced, released): no automatic reconnection.
   stopped: false,
+  // The page is hidden: stay disconnected so the slot goes neutral instead of frozen.
+  paused: false,
   buttons: 0,
+  // pointerId -> mask of the button(s) under that finger.
   pointers: new Map(),
   motion: { up: GRAVITY, left: 0, forward: 0, pitchUp: 0, rollLeft: 0, yawLeft: 0 },
+  motionSeen: false,
+  lastMotionTime: null,
   reconnectDelay: RECONNECT_MIN_MS,
   reconnectTimer: null,
   failedOpens: 0,
@@ -38,8 +52,6 @@ const state = {
   lastPong: 0,
   pingTimer: null,
   wakeLock: null,
-  hold: null,
-  holdCandidateSince: 0,
   mode: null,
 };
 
@@ -62,8 +74,6 @@ function loadMode() {
 
 function setMode(mode) {
   state.mode = mode;
-  state.hold = null;
-  state.holdCandidateSince = 0;
   try {
     localStorage.setItem("phoneRemoteMode", mode);
   } catch (e) {
@@ -83,9 +93,7 @@ function updateLayout() {
   $("mode").textContent = horizontal ? "⇄ Vertical" : "⇄ Horizontal";
   // If Safari rotated the page, the rotation lock is off and the layout would follow the tilt.
   $("rotation-hint").hidden = pageIsPortrait;
-  // The layout under the fingers changed: release everything.
-  state.pointers.clear();
-  updateButtons();
+  releaseAllButtons();
 }
 
 // ---------- Identity and pairing ----------
@@ -123,11 +131,13 @@ function buildHello() {
   return out;
 }
 
-function buildInput() {
+// `sampleMs` is how long the motion values cover. Zero for a frame that only reports a button
+// change: it repeats the last motion values, which Dolphin must not count as new motion.
+function buildInput(sampleMs) {
   const view = new DataView(new ArrayBuffer(28));
   const m = state.motion;
   view.setUint8(0, MSG.INPUT);
-  view.setUint8(1, 0);
+  view.setUint8(1, Math.max(0, Math.min(255, Math.round(sampleMs / DT_UNIT_MS))));
   view.setUint16(2, state.buttons, true);
   [m.up, m.left, m.forward, m.pitchUp, m.rollLeft, m.yawLeft].forEach((v, i) =>
     view.setFloat32(4 + 4 * i, Number.isFinite(v) ? v : 0, true)
@@ -154,15 +164,16 @@ function send(data) {
     state.socket.send(data);
 }
 
-function sendInput() {
+function sendInput(sampleMs = 0) {
   if (state.joined)
-    send(buildInput());
+    send(buildInput(sampleMs));
 }
 
 // ---------- Screens ----------
 
-function showOverlay(text) {
+function showOverlay(text, canRejoin = false) {
   $("overlay-text").textContent = text;
+  $("overlay-action").hidden = !canRejoin;
   $("overlay").hidden = false;
 }
 
@@ -170,15 +181,11 @@ function hideOverlay() {
   $("overlay").hidden = true;
 }
 
-function showStart(text, warning) {
+function showStart(text) {
   $("pad").hidden = true;
   $("start").hidden = false;
   $("start-text").textContent = text;
   $("enter").hidden = true;
-  if (warning) {
-    $("start-warning").textContent = warning;
-    $("start-warning").hidden = false;
-  }
 }
 
 function setSlot(slot) {
@@ -193,47 +200,61 @@ function setRtt(ms) {
   el.classList.toggle("slow", ms !== null && ms > SLOW_RTT_MS);
 }
 
+function stopVibration() {
+  if (navigator.vibrate)
+    navigator.vibrate(0);
+}
+
 // ---------- Connection ----------
 
 function connect() {
   clearTimeout(state.reconnectTimer);
-  if (state.stopped)
+  if (state.stopped || state.paused || state.socket)
     return;
 
   const socket = new WebSocket(`wss://${location.host}/ws?t=${state.token}`);
   socket.binaryType = "arraybuffer";
+  socket.opened = false;
   state.socket = socket;
-  let opened = false;
 
   socket.onopen = () => {
-    opened = true;
+    socket.opened = true;
     state.failedOpens = 0;
     state.reconnectDelay = RECONNECT_MIN_MS;
     state.lastPong = performance.now();
     socket.send(buildHello());
   };
-
   socket.onmessage = (event) => handleMessage(new DataView(event.data));
+  socket.onclose = () => onDisconnected(socket);
+}
 
-  socket.onclose = () => {
-    if (state.socket !== socket)
-      return;
-    state.socket = null;
-    state.joined = false;
-    setRtt(null);
-    if (state.stopped)
-      return;
+// The connection is gone, or as good as gone. Called from onclose, and directly when the pings
+// stop being answered, because a dead Wi-Fi path can take many seconds to fire onclose.
+function onDisconnected(socket) {
+  if (state.socket !== socket)
+    return;
+  state.socket = null;
+  state.joined = false;
+  setRtt(null);
+  setSlot(-1);
+  // The game cannot tell us to stop any more.
+  stopVibration();
+  socket.onclose = null;
+  socket.onmessage = null;
+  socket.close();
 
-    if (!opened)
-      state.failedOpens++;
-    showOverlay(
-      state.failedOpens >= FAILED_OPENS_BEFORE_HINT
-        ? "Não foi possível conectar. Se o Dolphin foi reiniciado, escaneie o QR code de novo."
-        : "Reconectando…"
-    );
-    state.reconnectTimer = setTimeout(connect, state.reconnectDelay);
-    state.reconnectDelay = Math.min(state.reconnectDelay * 2, RECONNECT_MAX_MS);
-  };
+  if (state.stopped || state.paused)
+    return;
+
+  if (!socket.opened)
+    state.failedOpens++;
+  showOverlay(
+    state.failedOpens >= FAILED_OPENS_BEFORE_HINT
+      ? "Não foi possível conectar. Se o Dolphin foi reiniciado, escaneie o QR code de novo."
+      : "Reconectando…"
+  );
+  state.reconnectTimer = setTimeout(connect, state.reconnectDelay);
+  state.reconnectDelay = Math.min(state.reconnectDelay * 2, RECONNECT_MAX_MS);
 }
 
 function handleMessage(view) {
@@ -247,7 +268,7 @@ function handleMessage(view) {
     sendInput();
     break;
   case SERVER.FULL:
-    stop("Sala cheia: já há 4 controles conectados.");
+    stop("Sala cheia: já há 4 controles conectados.", true);
     break;
   case SERVER.REPLACED:
     stop("Este controle foi aberto em outra aba.");
@@ -274,33 +295,30 @@ function handleMessage(view) {
   }
 }
 
-// Stops for good: no automatic reconnection. With `canRejoin`, offers a button to join again.
+// Stops for good: no automatic reconnection. With `canRejoin`, offers a button to try again.
 function stop(text, canRejoin = false) {
   state.stopped = true;
-  state.joined = false;
-  if (navigator.vibrate)
-    navigator.vibrate(0);
-  showOverlay(text);
-  $("overlay-action").hidden = !canRejoin;
-  if (state.socket)
-    state.socket.close();
+  const socket = state.socket;
+  if (socket)
+    onDisconnected(socket);
+  showOverlay(text, canRejoin);
 }
 
 function rejoin() {
   state.stopped = false;
   state.failedOpens = 0;
   state.reconnectDelay = RECONNECT_MIN_MS;
-  $("overlay-action").hidden = true;
   showOverlay("Conectando…");
   connect();
 }
 
 function tickPing() {
-  if (!state.socket || state.socket.readyState !== WebSocket.OPEN)
+  const socket = state.socket;
+  if (!socket || socket.readyState !== WebSocket.OPEN)
     return;
   const now = performance.now();
   if (now - state.lastPong > PONG_TIMEOUT_MS) {
-    state.socket.close();
+    onDisconnected(socket);
     return;
   }
   const nonce = (state.nonce = (state.nonce + 1) >>> 0);
@@ -312,41 +330,72 @@ function tickPing() {
 
 // ---------- Buttons ----------
 
+// "A" -> A; "A+B" -> A | B.
+function maskOf(name) {
+  return name.split("+").reduce((mask, part) => mask | BUTTONS[part], 0);
+}
+
+// The button under a point, or null between buttons.
+function buttonAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return el ? el.closest("[data-button]") : null;
+}
+
 function updateButtons() {
   let mask = 0;
-  for (const bit of state.pointers.values())
-    mask |= bit;
+  for (const bits of state.pointers.values())
+    mask |= bits;
   if (mask === state.buttons)
     return;
   state.buttons = mask;
   document.querySelectorAll("[data-button]").forEach((el) => {
-    el.classList.toggle("pressed", (mask & BUTTONS[el.dataset.button]) !== 0);
+    const bits = maskOf(el.dataset.button);
+    el.classList.toggle("pressed", (mask & bits) === bits);
   });
   sendInput();
 }
 
+function releaseAllButtons() {
+  state.pointers.clear();
+  updateButtons();
+}
+
 function setupButtons() {
-  document.querySelectorAll("[data-button]").forEach((el) => {
-    const bit = BUTTONS[el.dataset.button];
-    el.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      state.pointers.set(e.pointerId, bit);
-      updateButtons();
-    });
-    const release = (e) => {
-      if (state.pointers.get(e.pointerId) === bit) {
-        state.pointers.delete(e.pointerId);
-        updateButtons();
-      }
-    };
-    el.addEventListener("pointerup", release);
-    el.addEventListener("pointercancel", release);
-    el.addEventListener("pointerleave", release);
+  const pad = $("pad");
+
+  // Fingers are tracked on the whole pad rather than per button, so a thumb can slide from A
+  // onto A+B or B without lifting, and each finger presses whatever is under it right now.
+  pad.addEventListener("pointerdown", (e) => {
+    const button = buttonAt(e.clientX, e.clientY);
+    if (!button)
+      return;
+    e.preventDefault();
+    state.pointers.set(e.pointerId, maskOf(button.dataset.button));
+    updateButtons();
   });
+  pad.addEventListener("pointermove", (e) => {
+    if (!state.pointers.has(e.pointerId))
+      return;
+    // Over a gap between buttons the finger keeps what it was pressing.
+    const button = buttonAt(e.clientX, e.clientY);
+    if (!button)
+      return;
+    const bits = maskOf(button.dataset.button);
+    if (bits !== state.pointers.get(e.pointerId)) {
+      state.pointers.set(e.pointerId, bits);
+      updateButtons();
+    }
+  });
+  const release = (e) => {
+    if (state.pointers.delete(e.pointerId))
+      updateButtons();
+  };
+  pad.addEventListener("pointerup", release);
+  pad.addEventListener("pointercancel", release);
+
   document.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // Safari ignores user-scalable=no: block double-tap zoom and pinch on the controller.
-  const pad = $("pad");
   const block = (e) => {
     if (!(e.target instanceof HTMLButtonElement))
       e.preventDefault();
@@ -367,80 +416,59 @@ function setupButtons() {
 
 // ---------- Motion ----------
 
-// Two ways to hold the phone as a Wii Remote:
-//  FLAT:    screen up, top edge pointing at the TV (Wii Remote "forward" = phone +y).
-//  UPRIGHT: screen facing the player, back pointing at the TV (Wii Remote "forward" = phone -z).
-// The hold is picked from gravity and only switches while the phone is nearly still for a
-// moment, so a fast swing never flips it mid-motion.
-const HOLD_FLAT = "flat";
-const HOLD_UPRIGHT = "upright";
-const HOLD_STILL_RAD_S = 0.5;
-const HOLD_SWITCH_MS = 500;
-
+// The phone stands in for the Wii Remote itself, in both layouts: its top edge is the remote's
+// front, its screen is the remote's button face. Vertical: top edge at the TV, screen up.
+// Horizontal: top edge to the left, like a Wii Remote held sideways.
+//
 // Device axes follow the W3C spec: x right, y towards the top edge, z out of the screen.
 // Safari on iOS differs from the spec (which Chrome on Android follows) in two ways:
-//  - accelerationIncludingGravity has the opposite sign, hence `s`;
+//  - accelerationIncludingGravity has the opposite sign;
 //  - rotationRate reports alpha/beta/gamma as rotation about x/y/z, instead of z/x/y.
-function onMotion(event) {
+function toWiimoteMotion(event, ios) {
   const g = event.accelerationIncludingGravity;
   const r = event.rotationRate;
-  if (!g || g.x === null || !r || r.alpha === null) {
-    sendInput();
-    return;
-  }
+  if (!g || g.x === null || !r || r.alpha === null)
+    return null;
 
-  const ios = isIOS();
   const s = ios ? -1 : 1;
   const rad = Math.PI / 180;
-  const ax = s * g.x, ay = s * g.y, az = s * g.z;
   const rx = (ios ? r.alpha : r.beta) * rad;
   const ry = (ios ? r.beta : r.gamma) * rad;
   const rz = (ios ? r.gamma : r.alpha) * rad;
-
-  // Horizontal mode: the phone is a Wii Remote held sideways (top edge to the left), so the
-  // device axes are the remote's axes. The mode only changes with the on-screen button.
-  if (state.mode === MODE_HORIZONTAL) {
-    state.hold = HOLD_FLAT;
-    state.holdCandidateSince = 0;
-  } else {
-    updateHold(ay, az, Math.hypot(rx, ry, rz));
-  }
-
-  const m = state.motion;
-  m.left = -ax;
-  m.pitchUp = rx;
-  if (state.hold === HOLD_UPRIGHT) {
-    m.up = ay;
-    m.forward = -az;
-    m.yawLeft = ry;
-    m.rollLeft = rz;
-  } else {
-    m.up = az;
-    m.forward = ay;
-    m.yawLeft = rz;
-    m.rollLeft = -ry;
-  }
-  sendInput();
+  return {
+    up: s * g.z,
+    left: -s * g.x,
+    forward: s * g.y,
+    pitchUp: rx,
+    rollLeft: -ry,
+    yawLeft: rz,
+  };
 }
 
-function updateHold(ay, az, rotationSpeed) {
-  const candidate = Math.abs(ay) > Math.abs(az) ? HOLD_UPRIGHT : HOLD_FLAT;
-  const now = performance.now();
-  if (state.hold === null || candidate === state.hold) {
-    state.hold = candidate;
-    state.holdCandidateSince = 0;
+// How long this sample covers, from the events' own timestamps, so that the rotation Dolphin
+// adds up matches real time however unevenly the events are delivered.
+function sampleDuration(event) {
+  const last = state.lastMotionTime;
+  state.lastMotionTime = event.timeStamp;
+  if (last === null || !(event.timeStamp > last)) {
+    // Safari reports `interval` in seconds, the spec says milliseconds.
+    const interval = event.interval > 0 && event.interval < 1 ? event.interval * 1000 :
+                                                                 event.interval;
+    return interval > 0 ? Math.min(interval, DT_MAX_MS) : DEFAULT_SAMPLE_MS;
+  }
+  return Math.min(event.timeStamp - last, DT_MAX_MS);
+}
+
+function onMotion(event) {
+  const motion = toWiimoteMotion(event, isIOS());
+  if (!motion)
     return;
+  if (!state.motionSeen) {
+    state.motionSeen = true;
+    $("no-motion").hidden = true;
   }
-  if (rotationSpeed > HOLD_STILL_RAD_S) {
-    state.holdCandidateSince = 0;
-    return;
-  }
-  if (!state.holdCandidateSince) {
-    state.holdCandidateSince = now;
-  } else if (now - state.holdCandidateSince >= HOLD_SWITCH_MS) {
-    state.hold = candidate;
-    state.holdCandidateSince = 0;
-  }
+  state.motion = motion;
+  sendInput(sampleDuration(event));
 }
 
 function isIOS() {
@@ -463,7 +491,7 @@ async function enableMotion() {
   return true;
 }
 
-// ---------- Screen wake lock ----------
+// ---------- Screen wake lock and page visibility ----------
 
 async function keepAwake() {
   if (!("wakeLock" in navigator) || document.visibilityState !== "visible")
@@ -475,13 +503,29 @@ async function keepAwake() {
   }
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible" || state.stopped || !state.token)
+function onVisibilityChange() {
+  if (!state.token || $("pad").hidden)
     return;
+
+  if (document.visibilityState !== "visible") {
+    // Locked screen or another app: let go of every button and disconnect, so Dolphin sees a
+    // controller at rest instead of the last motion frame frozen in place.
+    state.paused = true;
+    releaseAllButtons();
+    state.lastMotionTime = null;
+    const socket = state.socket;
+    if (socket)
+      onDisconnected(socket);
+    return;
+  }
+
+  state.paused = false;
   keepAwake();
-  if (!state.socket && !$("pad").hidden)
+  if (!state.stopped) {
+    showOverlay("Reconectando…");
     connect();
-});
+  }
+}
 
 // ---------- Start ----------
 
@@ -492,8 +536,14 @@ async function enter() {
 
   $("start").hidden = true;
   $("pad").hidden = false;
-  // Without motion only the buttons work; say so for as long as the page is open.
+  // Without motion only the buttons work; say so for as long as the page is open. A browser
+  // may offer the API with no sensor behind it, so also check that samples really arrive.
   $("no-motion").hidden = motion;
+  if (motion) {
+    setTimeout(() => {
+      $("no-motion").hidden = state.motionSeen;
+    }, MOTION_CHECK_MS);
+  }
   showOverlay("Conectando…");
 
   connect();
@@ -511,6 +561,7 @@ function main() {
   setMode(loadMode());
   $("enter").addEventListener("click", enter);
   $("overlay-action").addEventListener("click", rejoin);
+  document.addEventListener("visibilitychange", onVisibilityChange);
 }
 
 main();

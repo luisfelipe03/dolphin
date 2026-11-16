@@ -13,7 +13,6 @@
     <h1>Controle Dolphin</h1>
     <p id="start-text">Toque em Entrar para usar este celular como Wii Remote.</p>
     <button id="enter" type="button">Entrar</button>
-    <p id="start-warning" class="warning" hidden></p>
   </main>
 
   <main id="pad" class="screen" hidden>
@@ -27,10 +26,9 @@
       <span id="rtt" class="rtt">-- ms</span>
     </header>
 
-    <!-- Phone upright: pointing and motion games. -->
+    <!-- Vertical mode: pointing and motion games. The rarely used buttons sit at the top; A and
+         B are stacked under the thumb with a strip between them that presses both. -->
     <div class="layout portrait">
-      <div class="btn big a" data-button="A">A</div>
-
       <div class="strip">
         <div class="btn small" data-button="Minus">−</div>
         <div class="btn small" data-button="Home">Home</div>
@@ -45,7 +43,11 @@
         <div class="btn small" data-button="Right">▶</div>
       </div>
 
-      <div class="btn big b" data-button="B">B</div>
+      <div class="ab">
+        <div class="btn big a" data-button="A">A</div>
+        <div class="btn both" data-button="A+B">A + B</div>
+        <div class="btn big b" data-button="B">B</div>
+      </div>
 
       <div class="btn footer" data-button="Recenter">Recentrar mira</div>
     </div>

@@ -32,6 +32,7 @@ private:
     QLabel* state;
     QLabel* rtt;
     QPushButton* release;
+    bool slow = false;
   };
 
   void showEvent(QShowEvent* event) override;
@@ -55,5 +56,6 @@ private:
   QTimer* m_timer;
 
   std::string m_shown_url;
+  bool m_was_running = false;
   std::array<ciface::PhoneRemote::SlotState, ciface::PhoneRemote::NUM_SLOTS> m_last_states{};
 };

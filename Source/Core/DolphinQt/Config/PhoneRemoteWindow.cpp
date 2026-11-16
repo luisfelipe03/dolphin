@@ -45,6 +45,8 @@ constexpr int SLOW_RTT_MS = 50;
 constexpr int QR_BORDER_MODULES = 4;
 constexpr int QR_MIN_SIZE_PX = 280;
 constexpr const char* PROFILE_FILE = "Phone Remote.ini";
+// Bump when the bundled profile changes, so Wii Remotes mapped with an older one get the new one.
+constexpr int PROFILE_VERSION = 2;
 
 QImage RenderQrCode(const std::string& text)
 {
@@ -233,7 +235,7 @@ void PhoneRemoteWindow::Refresh()
     UpdateQrCode(PR::BuildPairingUrl(m_address->currentText().toStdString(), status.port,
                                      status.pairing_token));
   }
-  else
+  else if (!m_shown_url.empty() || m_qr->text().isEmpty() || m_was_running != status.running)
   {
     m_shown_url.clear();
     m_qr->clear();
@@ -241,6 +243,7 @@ void PhoneRemoteWindow::Refresh()
                                    tr("Clique em Ligar para mostrar o QR code."));
     m_url->clear();
   }
+  m_was_running = status.running;
 
   for (int i = 0; i < PR::NUM_SLOTS; ++i)
   {
@@ -251,11 +254,17 @@ void PhoneRemoteWindow::Refresh()
 
     const bool show_rtt = slot.state == PR::SlotState::Connected && slot.rtt_ms > 0;
     row.rtt->setText(show_rtt ? tr("%1 ms").arg(slot.rtt_ms) : QString());
-    row.rtt->setStyleSheet(
-        show_rtt && slot.rtt_ms > SLOW_RTT_MS ? QStringLiteral("color: #d9534f;") : QString());
+    // Restyling is costly and this runs four times a second: only when it changes.
+    const bool slow = show_rtt && slot.rtt_ms > SLOW_RTT_MS;
+    if (slow != row.slow)
+    {
+      row.slow = slow;
+      row.rtt->setStyleSheet(slow ? QStringLiteral("color: #d9534f;") : QString());
+    }
 
-    // A phone taking a free slot gets the profile; a phone coming back does not.
-    if (m_last_states[i] == PR::SlotState::Free && slot.state == PR::SlotState::Connected)
+    // A phone taking a free slot gets the profile; a phone coming back does not. The slot may
+    // already read Reconnecting if the phone joined and dropped between two refreshes.
+    if (m_last_states[i] == PR::SlotState::Free && slot.state != PR::SlotState::Free)
       ApplyProfile(i);
     m_last_states[i] = slot.state;
   }
@@ -285,16 +294,28 @@ void PhoneRemoteWindow::ApplyProfile(int slot)
     return;
   }
 
+  const std::string device = PR::GetDeviceQualifiedName(slot);
   auto* section = ini.GetOrCreateSection("Profile");
-  section->Set("Device", PR::GetDeviceQualifiedName(slot));
+  section->Set("Device", device);
 
+  // If this Wii Remote is already mapped to this slot's phone with the current profile, leave
+  // it alone: the user may have fine-tuned it (dead zone, pointer range, ...).
   auto* controller = Wiimote::GetConfig()->GetController(slot);
+  const QString version_key = QStringLiteral("phoneremote/profile_version_%1").arg(slot);
+  const bool already_mapped =
+      controller->GetDefaultDevice().ToString() == device &&
+      Settings::GetQSettings().value(version_key, 0).toInt() == PROFILE_VERSION;
+  if (!already_mapped)
   {
-    const auto lock = ControllerEmu::EmulatedController::GetStateLock();
-    controller->LoadConfig(section);
-    controller->UpdateReferences(g_controller_interface);
+    {
+      const auto lock = ControllerEmu::EmulatedController::GetStateLock();
+      controller->LoadConfig(section);
+      controller->UpdateReferences(g_controller_interface);
+    }
+    Wiimote::GetConfig()->GenerateControllerTextures();
+    Wiimote::GetConfig()->SaveConfig();
+    Settings::GetQSettings().setValue(version_key, PROFILE_VERSION);
   }
-  Wiimote::GetConfig()->SaveConfig();
 
   {
     Config::ConfigChangeCallbackGuard config_guard;

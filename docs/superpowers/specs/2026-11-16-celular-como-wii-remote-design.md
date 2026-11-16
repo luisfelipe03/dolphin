@@ -111,7 +111,9 @@ uma classe `Device` por vaga.
   frames binários e de texto, ping/pong, close. Não há biblioteca de WebSocket
   no repositório, e o que é necessário aqui é pequeno.
 - `TCP_NODELAY` ligado. Nenhum buffer entre receber e publicar o estado.
-- O servidor só escuta enquanto o recurso está ligado na janela do Dolphin.
+- O servidor só escuta enquanto o recurso está ligado na janela do Dolphin. Fechar a janela
+  não desliga o servidor (é preciso fechá-la para jogar); só o botão Desligar ou sair do
+  Dolphin desligam.
 - Pareamento (decisão do usuário, 2026-11-16): a cada vez que o servidor liga, o
   Dolphin gera um código aleatório de 128 bits. O QR code aponta para
   `https://<ip>:<porta>/#t=<código>`; a página lê o código do fragmento e o envia
@@ -171,8 +173,8 @@ celular em pé para os eixos de um Wii Remote apontado para a TV.
 - Firewall do sistema bloqueando conexões de entrada: mensagem na janela
   orientando a permitir.
 - Mesmo celular abrindo duas abas: a conexão mais nova assume a vaga.
-- Fechar a janela ou desligar o recurso: o servidor para e os devices são
-  removidos.
+- Desligar o recurso ou sair do Dolphin: o servidor para e os devices são
+  removidos. Fechar a janela mantém tudo funcionando.
 
 ## Testes
 
@@ -224,3 +226,21 @@ celular em pé para os eixos de um Wii Remote apontado para a TV.
   `Data/Sys/Profiles/Wiimote/Wii Remote with MotionPlus Pointing.ini`.
 - Carga de perfis: `InputCommon/InputConfig.h`, `ControllerEmu::LoadConfig`.
 - Fonte de cada Wii Remote: `Core/Config/WiimoteSettings.h` (`WIIMOTE_n_SOURCE`).
+
+## Adendos (2026-11-16, depois de jogar)
+
+- **Dois modos, trocados só por botão:** vertical (mira e movimento) e horizontal
+  (Wii Remote deitado, para Mario Kart e jogos de arcade). A inclinação do celular
+  nunca troca o modo; o horizontal é desenhado girado numa página em retrato, com a
+  trava de rotação do iPhone ligada.
+- **A + B:** no modo vertical, A e B ficam encostados com uma faixa "A + B" entre
+  eles, e o dedo pode deslizar de um para o outro sem levantar.
+- **Rotação sem perdas:** cada amostra de movimento leva a sua duração; o Dolphin
+  soma toda a rotação recebida, por canal de leitura, em vez de usar só o último
+  quadro. Entre duas leituras vale a amostra de maior aceleração.
+- **Rede:** o servidor escuta em IPv4 e IPv6 (roteamento do iPhone é só IPv6) e só
+  aceita conexões das sub-redes locais do computador.
+- **Liberar:** o servidor avisa o celular, que não reconecta sozinho.
+- **Limites conhecidos:** o Safari entrega ~60 amostras por segundo (um Wii Remote
+  real, 100–200) e o celular não sabe a própria posição no espaço — o Wii Remote
+  original também não sabia.

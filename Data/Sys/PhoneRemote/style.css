@@ -298,3 +298,36 @@ body.rotated #pad {
 #pad * {
   touch-action: none;
 }
+
+/* A, A+B and B form one column with no gaps, so a thumb can roll from one to the next. */
+.ab {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ab .a {
+  flex: 1.1;
+  border-radius: 18px 18px 0 0;
+}
+
+.ab .both {
+  height: 68px;
+  border-radius: 0;
+  border-top: 0;
+  border-bottom: 0;
+  background: #2f4a6b;
+  color: var(--text);
+  font-size: 22px;
+  letter-spacing: 0.04em;
+}
+
+.ab .both.pressed {
+  background: #3d6491;
+}
+
+.ab .b {
+  flex: 1;
+  border-radius: 0 0 18px 18px;
+}
