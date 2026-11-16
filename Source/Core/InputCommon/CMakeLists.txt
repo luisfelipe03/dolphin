@@ -173,6 +173,15 @@ if(UNIX)
   )
 endif()
 
+if(UNIX AND NOT ANDROID)
+  target_sources(inputcommon PRIVATE
+    ControllerInterface/PhoneRemote/Protocol.cpp
+    ControllerInterface/PhoneRemote/Protocol.h
+  )
+  target_compile_definitions(inputcommon PRIVATE -DCIFACE_USE_PHONE_REMOTE)
+  target_link_libraries(inputcommon PRIVATE MbedTLS::mbedtls)
+endif()
+
 if(ENABLE_SDL)
   target_sources(inputcommon PRIVATE
     ControllerInterface/SDL/SDL.cpp

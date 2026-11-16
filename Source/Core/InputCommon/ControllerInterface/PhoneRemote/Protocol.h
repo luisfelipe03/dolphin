@@ -1,0 +1,83 @@
+// Copyright 2026 Dolphin Emulator Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Binary messages exchanged between the phone web page and Dolphin over WebSocket.
+// All multi-byte values are little-endian. The first byte is the message type.
+
+#pragma once
+
+#include <array>
+#include <optional>
+#include <span>
+#include <variant>
+#include <vector>
+
+#include "Common/CommonTypes.h"
+
+namespace ciface::PhoneRemote
+{
+using ClientId = std::array<u8, 16>;
+
+enum Button : u16
+{
+  A = 1 << 0,
+  B = 1 << 1,
+  One = 1 << 2,
+  Two = 1 << 3,
+  Minus = 1 << 4,
+  Plus = 1 << 5,
+  Home = 1 << 6,
+  Up = 1 << 7,
+  Down = 1 << 8,
+  Left = 1 << 9,
+  Right = 1 << 10,
+  Recenter = 1 << 11,
+};
+constexpr u16 ALL_BUTTONS = 0x0FFF;
+
+// Phone lying still, screen up.
+constexpr float NEUTRAL_ACCEL_UP = 9.80665f;
+// ~16 g
+constexpr float MAX_ACCEL = 160.0f;
+// ~2000 degrees per second
+constexpr float MAX_GYRO = 35.0f;
+
+struct InputFrame
+{
+  u16 buttons = 0;
+  // m/s^2, already in Wii Remote axes. Positive = Up / Left / Forward.
+  float accel_up = NEUTRAL_ACCEL_UP;
+  float accel_left = 0;
+  float accel_forward = 0;
+  // rad/s. Positive = Pitch Up / Roll Left / Yaw Left.
+  float gyro_pitch_up = 0;
+  float gyro_roll_left = 0;
+  float gyro_yaw_left = 0;
+};
+
+struct Hello
+{
+  ClientId id;
+};
+
+struct Ping
+{
+  u32 nonce;
+};
+
+struct Rtt
+{
+  u16 ms;
+};
+
+using ClientMessage = std::variant<Hello, InputFrame, Ping, Rtt>;
+
+// Returns nullopt for an unknown type, a wrong size or a non-finite value.
+std::optional<ClientMessage> ParseClientMessage(std::span<const u8> payload);
+
+std::vector<u8> BuildSlot(u8 slot);
+std::vector<u8> BuildFull();
+std::vector<u8> BuildRumble(bool on);
+std::vector<u8> BuildPong(u32 nonce);
+std::vector<u8> BuildReplaced();
+}  // namespace ciface::PhoneRemote
