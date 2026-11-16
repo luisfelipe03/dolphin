@@ -40,7 +40,53 @@ const state = {
   wakeLock: null,
   hold: null,
   holdCandidateSince: 0,
+  mode: null,
 };
+
+// ---------- Layout mode ----------
+
+// The layout is chosen with the on-screen button only, never by turning the phone, so a sharp
+// turn in Mario Kart cannot swap it mid-game. The horizontal layout is drawn rotated inside a
+// portrait page, which is why the iPhone's rotation lock should be on.
+const MODE_VERTICAL = "vertical";
+const MODE_HORIZONTAL = "horizontal";
+
+function loadMode() {
+  try {
+    return localStorage.getItem("phoneRemoteMode") === MODE_HORIZONTAL ? MODE_HORIZONTAL :
+                                                                         MODE_VERTICAL;
+  } catch (e) {
+    return MODE_VERTICAL;
+  }
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  state.hold = null;
+  state.holdCandidateSince = 0;
+  try {
+    localStorage.setItem("phoneRemoteMode", mode);
+  } catch (e) {
+    // Ignore.
+  }
+  updateLayout();
+}
+
+function updateLayout() {
+  const horizontal = state.mode === MODE_HORIZONTAL;
+  const pageIsPortrait = window.innerHeight >= window.innerWidth;
+  document.body.classList.toggle("horizontal", horizontal);
+  // Rotate the horizontal layout ourselves when the page itself stays portrait.
+  document.body.classList.toggle("rotated", horizontal && pageIsPortrait);
+  document.documentElement.style.setProperty("--page-w", `${window.innerWidth}px`);
+  document.documentElement.style.setProperty("--page-h", `${window.innerHeight}px`);
+  $("mode").textContent = horizontal ? "⇄ Vertical" : "⇄ Horizontal";
+  // If Safari rotated the page, the rotation lock is off and the layout would follow the tilt.
+  $("rotation-hint").hidden = pageIsPortrait;
+  // The layout under the fingers changed: release everything.
+  state.pointers.clear();
+  updateButtons();
+}
 
 // ---------- Identity and pairing ----------
 
@@ -312,11 +358,11 @@ function setupButtons() {
   ["gesturestart", "gesturechange", "gestureend"].forEach((name) =>
     document.addEventListener(name, (e) => e.preventDefault(), { passive: false }));
 
-  // Turning the phone swaps layouts under the fingers: release everything.
-  window.addEventListener("orientationchange", () => {
-    state.pointers.clear();
-    updateButtons();
+  $("mode").addEventListener("click", () => {
+    setMode(state.mode === MODE_HORIZONTAL ? MODE_VERTICAL : MODE_HORIZONTAL);
   });
+  window.addEventListener("resize", updateLayout);
+  window.addEventListener("orientationchange", updateLayout);
 }
 
 // ---------- Motion ----------
@@ -346,18 +392,14 @@ function onMotion(event) {
   const ios = isIOS();
   const s = ios ? -1 : 1;
   const rad = Math.PI / 180;
-  let ax = s * g.x, ay = s * g.y, az = s * g.z;
-  let rx = (ios ? r.alpha : r.beta) * rad;
-  let ry = (ios ? r.beta : r.gamma) * rad;
-  let rz = (ios ? r.gamma : r.alpha) * rad;
+  const ax = s * g.x, ay = s * g.y, az = s * g.z;
+  const rx = (ios ? r.alpha : r.beta) * rad;
+  const ry = (ios ? r.beta : r.gamma) * rad;
+  const rz = (ios ? r.gamma : r.alpha) * rad;
 
-  // Sideways: the phone is a Wii Remote held sideways (top edge to the left), so device axes
-  // are the remote's axes. Turned the other way, rotate 180° about the screen normal.
-  const angle = screenAngle();
-  if (angle === 90 || angle === 270) {
-    if (angle === 270) {
-      ax = -ax; ay = -ay; rx = -rx; ry = -ry;
-    }
+  // Horizontal mode: the phone is a Wii Remote held sideways (top edge to the left), so the
+  // device axes are the remote's axes. The mode only changes with the on-screen button.
+  if (state.mode === MODE_HORIZONTAL) {
     state.hold = HOLD_FLAT;
     state.holdCandidateSince = 0;
   } else {
@@ -379,13 +421,6 @@ function onMotion(event) {
     m.rollLeft = -ry;
   }
   sendInput();
-}
-
-// 0 upright, 90 turned counter-clockwise (top edge left), 270 turned clockwise.
-function screenAngle() {
-  const a = typeof window.orientation === "number" ? window.orientation :
-    (screen.orientation ? screen.orientation.angle : 0);
-  return ((a % 360) + 360) % 360;
 }
 
 function updateHold(ay, az, rotationSpeed) {
@@ -473,6 +508,7 @@ function main() {
   }
   state.id = loadClientId();
   setupButtons();
+  setMode(loadMode());
   $("enter").addEventListener("click", enter);
   $("overlay-action").addEventListener("click", rejoin);
 }

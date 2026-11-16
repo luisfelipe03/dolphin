@@ -21,6 +21,8 @@
       <div class="leds" aria-label="Número do jogador">
         <i data-led="0"></i><i data-led="1"></i><i data-led="2"></i><i data-led="3"></i>
       </div>
+      <button id="mode" class="mode" type="button">⇄ Horizontal</button>
+      <span id="rotation-hint" class="rtt slow" hidden>ative a trava de rotação</span>
       <span id="no-motion" class="rtt slow" hidden>sem sensor de movimento</span>
       <span id="rtt" class="rtt">-- ms</span>
     </header>
@@ -48,8 +50,9 @@
       <div class="btn footer" data-button="Recenter">Recentrar mira</div>
     </div>
 
-    <!-- Phone turned sideways, like a Wii Remote held sideways (Mario Kart, arcade games).
-         Directions are as seen on screen: on a sideways Wii Remote the D-pad turns with it. -->
+    <!-- Horizontal mode: a Wii Remote held sideways, top edge to the left (Mario Kart, arcade
+         games). Directions are as seen on screen: on a sideways Wii Remote the D-pad turns
+         with it. -->
     <div class="layout landscape">
       <div class="dpad">
         <div class="btn" data-button="Right" style="grid-area: up">▲</div>

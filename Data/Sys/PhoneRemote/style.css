@@ -206,17 +206,40 @@ body {
   display: none;
 }
 
-@media (orientation: landscape) {
-  .layout.portrait {
-    display: none;
-  }
+body.horizontal .layout.portrait {
+  display: none;
+}
 
-  .layout.landscape {
-    display: grid;
-    grid-template-columns: 1.3fr 0.8fr 1.3fr;
-    align-items: center;
-    gap: 16px;
-  }
+body.horizontal .layout.landscape {
+  display: grid;
+  grid-template-columns: 1.3fr 0.8fr 1.3fr;
+  align-items: center;
+  gap: 16px;
+  container-type: size;
+}
+
+/* Horizontal mode inside a portrait page: draw the controller turned 90° clockwise, so it reads
+   upright with the phone's top edge to the left. */
+body.rotated #pad {
+  right: auto;
+  bottom: auto;
+  width: var(--page-h, 100vh);
+  height: var(--page-w, 100vw);
+  transform-origin: top left;
+  transform: rotate(90deg) translateY(-100%);
+  padding: 10px calc(env(safe-area-inset-bottom) + 10px) 10px calc(env(safe-area-inset-top) + 10px);
+}
+
+.mode {
+  margin-left: auto;
+  margin-right: 12px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
 }
 
 .dpad {
@@ -228,7 +251,7 @@ body {
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
   gap: 4px;
-  width: min(100%, 72vh);
+  width: min(100%, 80cqh);
   aspect-ratio: 1;
   justify-self: center;
 }
@@ -264,7 +287,7 @@ body {
 }
 
 .btn.round {
-  width: min(40vh, 15vw);
+  width: min(40cqh, 18cqw);
   aspect-ratio: 1;
   border-radius: 50%;
   font-size: 40px;
