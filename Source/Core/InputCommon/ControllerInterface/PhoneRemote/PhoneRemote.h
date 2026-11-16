@@ -50,6 +50,8 @@ struct Status
 {
   bool running = false;
   u16 port = 0;
+  // Goes in the QR code URL as "#t=<pairing_token>". New on every Start().
+  std::string pairing_token;
   std::array<SlotStatus, NUM_SLOTS> slots{};
 };
 

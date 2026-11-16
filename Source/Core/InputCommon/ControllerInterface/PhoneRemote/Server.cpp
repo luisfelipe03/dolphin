@@ -26,6 +26,7 @@
 
 #include "Common/FileUtil.h"
 #include "Common/Logging/Log.h"
+#include "Common/Random.h"
 #include "Common/Thread.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/Http.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/Protocol.h"
@@ -59,6 +60,18 @@ bool WaitForSocket(int fd, short events, int timeout_ms)
 {
   pollfd pfd{fd, events, 0};
   return poll(&pfd, 1, timeout_ms) > 0;
+}
+
+// Constant-time comparison, so response timing does not reveal how much of a guess was right.
+// An empty expected token never matches.
+bool TokensMatch(std::string_view given, std::string_view expected)
+{
+  if (expected.empty() || given.size() != expected.size())
+    return false;
+  unsigned char difference = 0;
+  for (size_t i = 0; i < expected.size(); ++i)
+    difference |= static_cast<unsigned char>(given[i] ^ expected[i]);
+  return difference == 0;
 }
 
 void ConfigureClientSocket(int fd)
@@ -169,6 +182,16 @@ struct Server::Connection
   std::vector<std::vector<u8>> outbox;
   bool kick = false;
 };
+
+std::string GeneratePairingToken()
+{
+  std::array<u8, 16> bytes;
+  Common::Random::Generate(bytes.data(), bytes.size());
+  std::string token;
+  for (u8 b : bytes)
+    token += fmt::format("{:02x}", b);
+  return token;
+}
 
 Server::Server(ServerConfig config, std::array<std::shared_ptr<SlotIO>, NUM_SLOTS> slots,
                std::function<void(int, SlotState)> on_slot_change)
@@ -439,6 +462,14 @@ void Server::RunConnection(Connection* connection)
     if (!Http::IsSameOrigin(http))
     {
       WARN_LOG_FMT(CONTROLLERINTERFACE, "PhoneRemote: rejected WebSocket from another origin");
+      connection->WriteAll(Http::BuildResponseHead(403, "text/plain", 0));
+      return finish();
+    }
+    const auto token = Http::GetQueryParameter(http.query, "t");
+    if (!token || !TokensMatch(*token, m_config.pairing_token))
+    {
+      WARN_LOG_FMT(CONTROLLERINTERFACE,
+                   "PhoneRemote: rejected WebSocket with a wrong pairing code");
       connection->WriteAll(Http::BuildResponseHead(403, "text/plain", 0));
       return finish();
     }

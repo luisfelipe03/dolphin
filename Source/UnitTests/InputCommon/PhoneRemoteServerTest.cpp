@@ -38,6 +38,7 @@ namespace
 constexpr std::string_view INDEX_HTML = "<html>phone</html>";
 constexpr std::string_view APP_JS = "console.log(1);";
 constexpr std::string_view STYLE_CSS = "body{}";
+constexpr std::string_view PAIRING_TOKEN = "0123456789abcdef0123456789abcdef";
 
 using Clock = std::chrono::steady_clock;
 
@@ -178,13 +179,13 @@ public:
     return ParseResponse(m_buffer);
   }
 
-  int Upgrade(std::string_view origin)
+  int Upgrade(std::string_view origin, std::string_view token = PAIRING_TOKEN)
   {
-    SendRaw(fmt::format("GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {}\r\n"
+    SendRaw(fmt::format("GET /ws?t={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {}\r\n"
                         "Upgrade: websocket\r\nConnection: Upgrade\r\n"
                         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
                         "Sec-WebSocket-Version: 13\r\n\r\n",
-                        m_port, origin));
+                        token, m_port, origin));
     size_t end;
     while ((end = m_buffer.find("\r\n\r\n")) == std::string::npos)
     {
@@ -196,7 +197,9 @@ public:
     return response.status;
   }
 
-  bool UpgradeToWebSocket() { return Upgrade(fmt::format("https://127.0.0.1:{}", m_port)) == 101; }
+  std::string OwnOrigin() const { return fmt::format("https://127.0.0.1:{}", m_port); }
+
+  bool UpgradeToWebSocket() { return Upgrade(OwnOrigin()) == 101; }
 
   bool SendFrame(u8 first_byte, const std::vector<u8>& payload, bool masked = true)
   {
@@ -309,6 +312,7 @@ protected:
     config.bind_address = "127.0.0.1";
     config.web_root = m_web_root;
     config.certificate = *certificate;
+    config.pairing_token = PAIRING_TOKEN;
     return std::make_unique<Server>(config, m_slots, [this](int slot, SlotState state) {
       std::lock_guard lock(m_events_mutex);
       m_events.emplace_back(slot, state);
@@ -369,6 +373,32 @@ TEST_F(PhoneRemoteServer, UpgradeFromOtherOriginIsRejected)
   TestClient client(m_port);
   ASSERT_TRUE(client.ok());
   EXPECT_EQ(client.Upgrade("https://evil.example"), 403);
+  EXPECT_EQ(StateOf(0), SlotState::Free);
+}
+
+TEST(PhoneRemotePairing, TokenIsRandomHex)
+{
+  const std::string a = GeneratePairingToken();
+  const std::string b = GeneratePairingToken();
+  EXPECT_EQ(a.size(), 32u);
+  EXPECT_EQ(a.find_first_not_of("0123456789abcdef"), std::string::npos);
+  EXPECT_NE(a, b);
+}
+
+TEST_F(PhoneRemoteServer, UpgradeWithoutPairingTokenIsRejected)
+{
+  TestClient wrong(m_port);
+  ASSERT_TRUE(wrong.ok());
+  EXPECT_EQ(wrong.Upgrade(wrong.OwnOrigin(), "ffffffffffffffffffffffffffffffff"), 403);
+
+  TestClient prefix(m_port);
+  ASSERT_TRUE(prefix.ok());
+  EXPECT_EQ(prefix.Upgrade(prefix.OwnOrigin(), PAIRING_TOKEN.substr(0, 8)), 403);
+
+  TestClient empty(m_port);
+  ASSERT_TRUE(empty.ok());
+  EXPECT_EQ(empty.Upgrade(empty.OwnOrigin(), ""), 403);
+
   EXPECT_EQ(StateOf(0), SlotState::Free);
 }
 

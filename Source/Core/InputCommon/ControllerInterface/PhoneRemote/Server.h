@@ -34,7 +34,12 @@ struct ServerConfig
   // Directory with index.html, app.js and style.css.
   std::string web_root;
   CertificatePair certificate;
+  // Secret carried by the QR code. /ws requests must include it as "?t=<token>".
+  std::string pairing_token;
 };
+
+// 32 random lowercase hex characters.
+std::string GeneratePairingToken();
 
 // HTTPS + WebSocket server for the phone page. One thread accepts connections and each
 // connection runs on its own thread; every TLS operation on a connection happens on its thread.

@@ -35,6 +35,29 @@ TEST(PhoneRemoteHttp, ParsesGetWithHeaders)
   EXPECT_EQ(result.consumed, head.size());
 }
 
+TEST(PhoneRemoteHttp, KeepsQueryString)
+{
+  const ParseResult with_query = ParseRequestHead("GET /ws?t=abc&x=1 HTTP/1.1\r\n\r\n");
+  ASSERT_EQ(with_query.status, ParseStatus::Ok);
+  EXPECT_EQ(with_query.request.path, "/ws");
+  EXPECT_EQ(with_query.request.query, "t=abc&x=1");
+
+  const ParseResult without_query = ParseRequestHead("GET /ws HTTP/1.1\r\n\r\n");
+  ASSERT_EQ(without_query.status, ParseStatus::Ok);
+  EXPECT_EQ(without_query.request.query, "");
+}
+
+TEST(PhoneRemoteHttp, FindsQueryParameter)
+{
+  EXPECT_EQ(GetQueryParameter("t=abc&x=1", "t"), "abc");
+  EXPECT_EQ(GetQueryParameter("x=1&t=abc", "t"), "abc");
+  EXPECT_EQ(GetQueryParameter("t=", "t"), "");
+  EXPECT_FALSE(GetQueryParameter("tt=abc", "t").has_value());
+  EXPECT_FALSE(GetQueryParameter("x=1", "t").has_value());
+  EXPECT_FALSE(GetQueryParameter("", "t").has_value());
+  EXPECT_FALSE(GetQueryParameter("t", "t").has_value());
+}
+
 TEST(PhoneRemoteHttp, NeedsMoreDataWithoutTerminator)
 {
   EXPECT_EQ(ParseRequestHead("GET / HTTP/1.1\r\nHost: x\r\n").status, ParseStatus::NeedMoreData);

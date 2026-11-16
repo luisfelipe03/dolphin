@@ -49,7 +49,10 @@ bool ParseRequestLine(std::string_view line, Request* request)
   }
 
   request->method = method;
-  request->path = target.substr(0, target.find('?'));
+  const size_t question_mark = target.find('?');
+  request->path = target.substr(0, question_mark);
+  if (question_mark != std::string_view::npos)
+    request->query = target.substr(question_mark + 1);
   return true;
 }
 
@@ -122,6 +125,22 @@ std::optional<StaticFile> ResolveStaticFile(std::string_view path)
   {
     if (route == path)
       return file;
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string> GetQueryParameter(std::string_view query, std::string_view name)
+{
+  while (!query.empty())
+  {
+    const size_t amp = query.find('&');
+    const std::string_view pair = query.substr(0, amp);
+    const size_t equals = pair.find('=');
+    if (equals != std::string_view::npos && pair.substr(0, equals) == name)
+      return std::string(pair.substr(equals + 1));
+    if (amp == std::string_view::npos)
+      break;
+    query.remove_prefix(amp + 1);
   }
   return std::nullopt;
 }

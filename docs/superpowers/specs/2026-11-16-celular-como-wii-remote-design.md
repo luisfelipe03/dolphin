@@ -112,6 +112,11 @@ uma classe `Device` por vaga.
   no repositório, e o que é necessário aqui é pequeno.
 - `TCP_NODELAY` ligado. Nenhum buffer entre receber e publicar o estado.
 - O servidor só escuta enquanto o recurso está ligado na janela do Dolphin.
+- Pareamento (decisão do usuário, 2026-11-16): a cada vez que o servidor liga, o
+  Dolphin gera um código aleatório de 128 bits. O QR code aponta para
+  `https://<ip>:<porta>/#t=<código>`; a página lê o código do fragmento e o envia
+  ao abrir o WebSocket (`/ws?t=<código>`). Sem o código certo, ou vindo de outra
+  origem, o servidor recusa com 403. Só quem escaneou o QR entra numa vaga.
 - Vagas: o celular gera um identificador aleatório, guarda em `localStorage`
   e o envia ao conectar. Identificador conhecido → mesma vaga. Desconhecido →
   menor vaga livre. Sem vaga → "sala cheia".

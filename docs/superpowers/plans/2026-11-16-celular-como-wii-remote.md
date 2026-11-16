@@ -590,6 +590,7 @@ TEST(PhoneRemoteApi, StartWithoutBackendFails)   // Start(8443, &err) == false; 
 Comportamento fixo:
 
 - **Tela de entrada:** um botão "Entrar". No toque: chama `DeviceMotionEvent.requestPermission()` quando existir (iOS); pede Wake Lock (`navigator.wakeLock.request('screen')`, repetindo em `visibilitychange`); abre o WebSocket. Sensor negado ou ausente → aviso "Sem sensor de movimento: só os botões vão funcionar" e segue.
+- **Pareamento:** o código vem no fragmento da URL do QR (`#t=<código>`). A página lê `location.hash`, guarda o código e conecta em `wss://<host>/ws?t=<código>`. Sem código no endereço → tela "Escaneie o QR code na TV". Resposta 403 do servidor (código antigo, servidor religado) → mesma tela, sem reconectar em loop.
 - **Identidade:** 16 bytes de `crypto.getRandomValues`, guardados em `localStorage` na chave `phoneRemoteId`; enviados no `Hello` em toda conexão.
 - **Layout (retrato, tela cheia, `touch-action: none`, sem seleção nem zoom):** de cima para baixo — barra com 4 luzes (acende a da vaga recebida) e o atraso em ms; botão **A** ocupando a metade superior; faixa fina com `−`, `Home`, `+`, `1`, `2`, `◀ ▲ ▼ ▶`; botão **B** ocupando a parte inferior; rodapé com "Recentrar mira".
 - **Botões:** `pointerdown`/`pointerup`/`pointercancel`/`pointerleave`, com suporte a vários dedos ao mesmo tempo. Cada mudança envia um `Input` na hora, com os últimos valores de sensor.
@@ -648,7 +649,7 @@ Comportamento fixo:
 - [ ] **Step 1: Vendorizar o qrcodegen.** Copiar `qrcodegen.cpp`/`.hpp` da biblioteca C++ "QR Code generator" de Nayuki (MIT), versão 1.8.0, sem alterações. `CMakeLists.txt` cria a biblioteca estática `qrcodegen` com include público no próprio diretório. Registrar em `Externals/licenses.md`. Baixar o código exige acesso à internet: confirmar com o usuário antes.
 - [ ] **Step 2: Criar `PhoneRemoteWindow`** (`QDialog`), com:
   - seletor de endereço (itens de `GetLocalIPv4Addresses()`), campo de porta (padrão 8443, lembrado em `Settings::GetQSettings()` na chave `phoneremote/port`) e botão **Ligar / Desligar**;
-  - imagem do QR code de `https://<ip>:<porta>/` (correção de erro média, desenhado com `QPainter` em preto sobre branco com margem de 4 módulos, no mínimo 280 px) e o mesmo endereço em texto selecionável;
+  - imagem do QR code de `https://<ip>:<porta>/#t=<Status::pairing_token>` (correção de erro média, desenhado com `QPainter` em preto sobre branco com margem de 4 módulos, no mínimo 280 px) e o mesmo endereço em texto selecionável;
   - quatro linhas "Jogador 1–4": estado (`Livre` / `Conectado` / `Reconectando…`), atraso em ms (vermelho acima de 50) e botão **Liberar** (habilitado quando a vaga não está livre);
   - um `QTimer` de 250 ms que chama `GetStatus()` e atualiza as linhas;
   - se `Start` falhar, mostra o texto de erro na janela, com a dica: porta em uso → escolher outra; firewall → permitir conexões de entrada para o Dolphin.

@@ -125,6 +125,8 @@ public:
     config.port = port;
     config.web_root = File::GetSysDirectory() + "PhoneRemote" DIR_SEP;
     config.certificate = *certificate;
+    config.pairing_token = GeneratePairingToken();
+    const std::string pairing_token = config.pairing_token;
 
     auto server =
         std::make_unique<Server>(std::move(config), m_slots,
@@ -133,6 +135,7 @@ public:
       return false;
 
     m_server = std::move(server);
+    m_pairing_token = pairing_token;
     return true;
   }
 
@@ -150,6 +153,7 @@ public:
       return status;
     status.running = true;
     status.port = m_server->GetPort();
+    status.pairing_token = m_pairing_token;
     status.slots = m_server->GetStatus();
     return status;
   }
@@ -203,6 +207,7 @@ private:
 
   mutable std::mutex m_server_mutex;
   std::unique_ptr<Server> m_server;
+  std::string m_pairing_token;
 };
 }  // namespace
 

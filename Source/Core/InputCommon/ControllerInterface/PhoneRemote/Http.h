@@ -19,6 +19,8 @@ struct Request
   std::string method;
   // Without the query string.
   std::string path;
+  // Raw text after '?', or empty.
+  std::string query;
   // Header names are lowercase.
   std::map<std::string, std::string> headers;
 };
@@ -49,6 +51,9 @@ struct StaticFile
 
 // Fixed allow-list. Any other path returns nullopt.
 std::optional<StaticFile> ResolveStaticFile(std::string_view path);
+
+// Value of `name` in "a=1&b=2" style query text, without URL decoding.
+std::optional<std::string> GetQueryParameter(std::string_view query, std::string_view name);
 
 // GET /ws with "Upgrade: websocket" and a Sec-WebSocket-Key.
 bool IsWebSocketUpgrade(const Request& request);
