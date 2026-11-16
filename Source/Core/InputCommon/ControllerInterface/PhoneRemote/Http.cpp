@@ -138,6 +138,15 @@ bool IsWebSocketUpgrade(const Request& request)
   return key != request.headers.end() && !key->second.empty();
 }
 
+bool IsSameOrigin(const Request& request)
+{
+  const auto origin = request.headers.find("origin");
+  const auto host = request.headers.find("host");
+  if (origin == request.headers.end() || host == request.headers.end() || host->second.empty())
+    return false;
+  return origin->second == "https://" + host->second;
+}
+
 std::string BuildResponseHead(int status, std::string_view content_type, size_t content_length)
 {
   return fmt::format("HTTP/1.1 {} {}\r\n"

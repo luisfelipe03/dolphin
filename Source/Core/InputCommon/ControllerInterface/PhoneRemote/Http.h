@@ -53,6 +53,10 @@ std::optional<StaticFile> ResolveStaticFile(std::string_view path);
 // GET /ws with "Upgrade: websocket" and a Sec-WebSocket-Key.
 bool IsWebSocketUpgrade(const Request& request);
 
+// True when the Origin header is exactly "https://" + the Host header, i.e. the request comes
+// from the page this server serves. Blocks other sites open on a phone from opening a socket.
+bool IsSameOrigin(const Request& request);
+
 // Always includes Cache-Control: no-store and Connection: close.
 std::string BuildResponseHead(int status, std::string_view content_type, size_t content_length);
 // 101 Switching Protocols.

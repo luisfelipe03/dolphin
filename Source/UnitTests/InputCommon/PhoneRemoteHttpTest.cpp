@@ -97,6 +97,30 @@ TEST(PhoneRemoteHttp, DetectsWebSocketUpgrade)
   EXPECT_TRUE(IsWebSocketUpgrade(mixed_case));
 }
 
+TEST(PhoneRemoteHttp, AcceptsOnlyOwnOrigin)
+{
+  Request request;
+  request.headers["host"] = "192.168.0.10:8443";
+
+  request.headers["origin"] = "https://192.168.0.10:8443";
+  EXPECT_TRUE(IsSameOrigin(request));
+
+  // Another site the phone has open must not be able to drive a Wii Remote.
+  request.headers["origin"] = "https://evil.example";
+  EXPECT_FALSE(IsSameOrigin(request));
+  request.headers["origin"] = "http://192.168.0.10:8443";
+  EXPECT_FALSE(IsSameOrigin(request));
+  request.headers["origin"] = "https://192.168.0.10:8443.evil.example";
+  EXPECT_FALSE(IsSameOrigin(request));
+
+  request.headers.erase("origin");
+  EXPECT_FALSE(IsSameOrigin(request));
+
+  request.headers["origin"] = "https://";
+  request.headers["host"] = "";
+  EXPECT_FALSE(IsSameOrigin(request));
+}
+
 TEST(PhoneRemoteHttp, ResponseHeadHasRequiredHeaders)
 {
   const std::string head = BuildResponseHead(200, "text/css; charset=utf-8", 42);
