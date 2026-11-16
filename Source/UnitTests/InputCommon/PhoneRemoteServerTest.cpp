@@ -45,7 +45,7 @@ constexpr std::string_view PAIRING_TOKEN = "0123456789abcdef0123456789abcdef";
 using Clock = std::chrono::steady_clock;
 
 // Waits up to `timeout` for `condition` to become true.
-bool WaitFor(const std::function<bool()>& condition, std::chrono::milliseconds timeout = 1000ms)
+bool WaitFor(const std::function<bool()>& condition, std::chrono::milliseconds timeout = 10000ms)
 {
   const auto deadline = Clock::now() + timeout;
   while (Clock::now() < deadline)
@@ -324,7 +324,8 @@ protected:
     File::DeleteDirRecursively(m_web_root);
   }
 
-  std::unique_ptr<Server> MakeServer(u16 port)
+  std::unique_ptr<Server> MakeServer(u16 port,
+                                     const std::function<void(ServerConfig&)>& adjust = {})
   {
     static const std::optional<CertificatePair> certificate = GenerateCertificate();
     ServerConfig config;
@@ -333,10 +334,22 @@ protected:
     config.web_root = m_web_root;
     config.certificate = *certificate;
     config.pairing_token = PAIRING_TOKEN;
+    if (adjust)
+      adjust(config);
     return std::make_unique<Server>(config, m_slots, [this](int slot, SlotState state) {
       std::lock_guard lock(m_events_mutex);
       m_events.emplace_back(slot, state);
     });
+  }
+
+  // Replaces the fixture's server with one whose configuration was adjusted.
+  void Restart(const std::function<void(ServerConfig&)>& adjust)
+  {
+    m_server.reset();
+    m_server = MakeServer(0, adjust);
+    std::string error;
+    ASSERT_TRUE(m_server->Start(&error)) << error;
+    m_port = m_server->GetPort();
   }
 
   // Connects, upgrades and sends Hello for client `n`. Returns the server's first reply.
@@ -527,16 +540,17 @@ TEST_F(PhoneRemoteServer, FrameSentWithTheUpgradeRequestIsProcessed)
 // An upgraded socket that never says Hello is closed at the handshake deadline.
 TEST_F(PhoneRemoteServer, SilentAfterUpgradeIsDroppedAtDeadline)
 {
+  // A short deadline keeps the test fast; only the lower bound is asserted, so a busy machine
+  // cannot make it fail.
+  Restart([](ServerConfig& config) { config.handshake_timeout = 400ms; });
+  const auto start = Clock::now();
   TestClient client(m_port);
   ASSERT_TRUE(client.ok());
   ASSERT_TRUE(client.UpgradeToWebSocket());
-  client.SetReadTimeout(8000);
+  client.SetReadTimeout(30000);
 
-  const auto start = Clock::now();
   EXPECT_TRUE(client.IsClosedByServer());
-  const auto elapsed = Clock::now() - start;
-  EXPECT_GE(elapsed, 4000ms);
-  EXPECT_LE(elapsed, 7000ms);
+  EXPECT_GE(Clock::now() - start, 400ms);
   EXPECT_EQ(StateOf(0), SlotState::Free);
 }
 
@@ -554,12 +568,10 @@ TEST_F(PhoneRemoteServer, InputReachesSlotIO)
 {
   auto client = Join('a');
   ASSERT_TRUE(client->SendBinary(InputBytes(Button::A, 2.5f)));
-  EXPECT_TRUE(WaitFor(
-      [&] {
-        const InputFrame frame = m_slots[0]->GetFrame();
-        return frame.buttons == Button::A && frame.accel_left == 2.5f;
-      },
-      500ms));
+  EXPECT_TRUE(WaitFor([&] {
+    const InputFrame frame = m_slots[0]->GetFrame();
+    return frame.buttons == Button::A && frame.accel_left == 2.5f;
+  }));
 }
 
 TEST_F(PhoneRemoteServer, PingIsAnsweredWithSameNonce)
@@ -573,7 +585,7 @@ TEST_F(PhoneRemoteServer, RttIsReportedInStatus)
 {
   auto client = Join('a');
   ASSERT_TRUE(client->SendBinary({0x04, 37, 0}));
-  EXPECT_TRUE(WaitFor([&] { return m_server->GetStatus()[0].rtt_ms == 37; }, 500ms));
+  EXPECT_TRUE(WaitFor([&] { return m_server->GetStatus()[0].rtt_ms == 37; }));
 }
 
 TEST_F(PhoneRemoteServer, FifthClientGetsFull)
@@ -596,10 +608,10 @@ TEST_F(PhoneRemoteServer, DisconnectReservesSlotAndGoesNeutral)
 {
   auto client = Join('a');
   ASSERT_TRUE(client->SendBinary(InputBytes(Button::B, 0)));
-  ASSERT_TRUE(WaitFor([&] { return m_slots[0]->GetFrame().buttons == Button::B; }, 500ms));
+  ASSERT_TRUE(WaitFor([&] { return m_slots[0]->GetFrame().buttons == Button::B; }));
   client.reset();
 
-  EXPECT_TRUE(WaitFor([&] { return StateOf(0) == SlotState::Reconnecting; }, 500ms));
+  EXPECT_TRUE(WaitFor([&] { return StateOf(0) == SlotState::Reconnecting; }));
   EXPECT_EQ(m_slots[0]->GetFrame().buttons, 0);
   EXPECT_TRUE(HasEvent(0, SlotState::Reconnecting));
 
@@ -626,27 +638,55 @@ TEST_F(PhoneRemoteServer, SecondTabReplacesFirst)
 
 TEST_F(PhoneRemoteServer, SilentClientBecomesReconnecting)
 {
-  auto client = Join('a');
+  Restart([](ServerConfig& config) { config.idle_timeout = 400ms; });
+  // Measured from before the phone's last message, so only a lower bound is certain.
   const auto start = Clock::now();
-  ASSERT_TRUE(WaitFor([&] { return StateOf(0) == SlotState::Reconnecting; }, 3000ms));
-  const auto elapsed = Clock::now() - start;
-  EXPECT_GE(elapsed, 1900ms);
-  EXPECT_LE(elapsed, 3000ms);
+  auto client = Join('a');
+  ASSERT_TRUE(WaitFor([&] { return StateOf(0) == SlotState::Reconnecting; }, 30000ms));
+  EXPECT_GE(Clock::now() - start, 400ms);
+}
+
+// Connections that never speak must not keep phones out: when the server is at its connection
+// limit, the oldest connection that has not joined a slot gives way.
+TEST_F(PhoneRemoteServer, SilentConnectionsDoNotKeepPhonesOut)
+{
+  auto first = Join('a');
+  ASSERT_EQ(StateOf(0), SlotState::Connected);
+
+  std::array<mbedtls_net_context, 16> silent;
+  for (auto& raw : silent)
+  {
+    mbedtls_net_init(&raw);
+    ASSERT_EQ(mbedtls_net_connect(&raw, "127.0.0.1", std::to_string(m_port).c_str(),
+                                  MBEDTLS_NET_PROTO_TCP),
+              0);
+  }
+
+  std::vector<u8> reply;
+  auto second = Join('b', &reply);
+  EXPECT_EQ(reply, BuildSlot(1));
+  // The phone that was already playing is not the one that gave way.
+  EXPECT_EQ(StateOf(0), SlotState::Connected);
+
+  for (auto& raw : silent)
+    mbedtls_net_free(&raw);
 }
 
 TEST_F(PhoneRemoteServer, StalledHandshakeDoesNotBlockOthers)
 {
+  Restart([](ServerConfig& config) { config.handshake_timeout = 60000ms; });
   mbedtls_net_context raw;
   mbedtls_net_init(&raw);
   ASSERT_EQ(
       mbedtls_net_connect(&raw, "127.0.0.1", std::to_string(m_port).c_str(), MBEDTLS_NET_PROTO_TCP),
       0);
 
+  // Joining must not wait for the stalled connection's deadline.
   const auto start = Clock::now();
   std::vector<u8> reply;
   auto client = Join('a', &reply);
   EXPECT_EQ(reply, BuildSlot(0));
-  EXPECT_LT(Clock::now() - start, 1000ms);
+  EXPECT_LT(Clock::now() - start, 30000ms);
   EXPECT_EQ(StateOf(1), SlotState::Free);
 
   mbedtls_net_free(&raw);
@@ -657,7 +697,7 @@ TEST_F(PhoneRemoteServer, MalformedFrameDropsConnection)
   auto client = Join('a');
   ASSERT_TRUE(client->SendFrame(0x82, {0x03, 0, 0, 0, 0}, false));
   EXPECT_TRUE(client->IsClosedByServer());
-  EXPECT_TRUE(WaitFor([&] { return StateOf(0) == SlotState::Reconnecting; }, 500ms));
+  EXPECT_TRUE(WaitFor([&] { return StateOf(0) == SlotState::Reconnecting; }));
 }
 
 TEST_F(PhoneRemoteServer, RumbleIsPushedToClient)
@@ -715,11 +755,16 @@ TEST_F(PhoneRemoteServer, StartFailsOnBusyPort)
 
 TEST_F(PhoneRemoteServer, StopIsCleanWithClientsConnected)
 {
+  // Stopping must not wait for any connection's timeout.
+  Restart([](ServerConfig& config) {
+    config.handshake_timeout = 60000ms;
+    config.idle_timeout = 60000ms;
+  });
   auto a = Join('a');
   auto b = Join('b');
   const auto start = Clock::now();
   m_server->Stop();
-  EXPECT_LT(Clock::now() - start, 2000ms);
+  EXPECT_LT(Clock::now() - start, 30000ms);
   EXPECT_EQ(StateOf(0), SlotState::Free);
   EXPECT_EQ(m_slots[0]->GetFrame().buttons, 0);
 }

@@ -41,6 +41,10 @@ struct ServerConfig
   CertificatePair certificate;
   // Secret carried by the QR code. /ws requests must include it as "?t=<token>".
   std::string pairing_token;
+  // TLS handshake + HTTP request + Hello must all arrive within this time.
+  std::chrono::milliseconds handshake_timeout{5000};
+  // A joined phone that sends nothing for this long is treated as gone.
+  std::chrono::milliseconds idle_timeout{2000};
 };
 
 // 32 random lowercase hex characters.

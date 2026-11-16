@@ -3,6 +3,7 @@
 
 #include "InputCommon/ControllerInterface/PhoneRemote/Server.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <string_view>
@@ -42,10 +43,6 @@ namespace
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-// TLS handshake + HTTP request + Hello must all arrive within this time.
-constexpr auto HANDSHAKE_TIMEOUT = 5000ms;
-// A joined phone that sends nothing for this long is treated as gone.
-constexpr auto IDLE_TIMEOUT = 2000ms;
 constexpr auto WRITE_TIMEOUT = 1000ms;
 // Upper bound on how long a connection thread sleeps before checking its outbox and timers.
 constexpr int POLL_INTERVAL_MS = 20;
@@ -189,6 +186,8 @@ struct Server::Connection
   mbedtls_ssl_context ssl;
   std::thread thread;
   std::atomic<bool> done = false;
+  // Set by the accept thread when this connection must give way; honoured until it joins.
+  std::atomic<bool> evicted = false;
   // Slot owned after a successful Hello. Written by the connection thread under Server::m_mutex.
   int slot = -1;
 
@@ -480,8 +479,18 @@ void Server::AcceptLoop()
     std::lock_guard lock(m_mutex);
     if (m_connections.size() >= MAX_CONNECTIONS)
     {
-      mbedtls_net_free(&client);
-      continue;
+      // Full. The oldest connection that has not joined a slot gives way, so connections that
+      // never speak cannot keep phones out. It winds down within one poll interval and is
+      // reaped on the next pass; the hard limit covers that brief overlap.
+      const auto idle = std::ranges::find_if(m_connections, [](const auto& connection) {
+        return connection->slot < 0 && !connection->done && !connection->evicted;
+      });
+      if (idle == m_connections.end() || m_connections.size() >= 2 * MAX_CONNECTIONS)
+      {
+        mbedtls_net_free(&client);
+        continue;
+      }
+      (*idle)->evicted = true;
     }
 
     mbedtls_net_set_nonblock(&client);
@@ -519,7 +528,7 @@ void Server::ReapFinishedConnections()
 void Server::RunConnection(Connection* connection)
 {
   Common::SetCurrentThreadName("PhoneRemote connection");
-  const auto deadline = Clock::now() + HANDSHAKE_TIMEOUT;
+  const auto deadline = Clock::now() + m_config.handshake_timeout;
   const int fd = connection->net.fd;
 
   const auto finish = [connection] {
@@ -533,7 +542,7 @@ void Server::RunConnection(Connection* connection)
     const int ret = mbedtls_ssl_handshake(&connection->ssl);
     if (ret == 0)
       break;
-    if (!m_running || Clock::now() > deadline)
+    if (!m_running || connection->evicted || Clock::now() > deadline)
       return finish();
     if (ret == MBEDTLS_ERR_SSL_WANT_READ)
       WaitForSocket(fd, POLLIN, POLL_INTERVAL_MS);
@@ -556,7 +565,7 @@ void Server::RunConnection(Connection* connection)
       connection->WriteAll(Http::BuildResponseHead(400, "text/plain", 0));
       return finish();
     }
-    if (!m_running || Clock::now() > deadline)
+    if (!m_running || connection->evicted || Clock::now() > deadline)
       return finish();
 
     std::array<unsigned char, 1024> chunk;
@@ -741,9 +750,9 @@ void Server::RunWebSocket(Connection* connection, Clock::time_point hello_deadli
       return;
 
     const auto now = Clock::now();
-    if (!joined && now > hello_deadline)
+    if (!joined && (now > hello_deadline || connection->evicted))
       return;
-    if (joined && now - last_received > IDLE_TIMEOUT)
+    if (joined && now - last_received > m_config.idle_timeout)
       return;
 
     WaitForSocket(fd, POLLIN, POLL_INTERVAL_MS);

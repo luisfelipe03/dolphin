@@ -194,17 +194,22 @@ private:
   // the server threads.
   void OnSlotChange(int slot, SlotState state)
   {
-    if (state == SlotState::Connected && !m_has_device[slot].exchange(true))
-    {
-      GetControllerInterface().AddDevice(std::make_shared<Device>(slot, m_slots[slot]));
-    }
-    else if (state == SlotState::Free && m_has_device[slot].exchange(false))
-    {
-      const std::string name = fmt::format("Phone {}", slot + 1);
-      GetControllerInterface().RemoveDevice([&name](const auto* device) {
-        return device->GetSource() == SOURCE_NAME && device->GetName() == name;
-      });
-    }
+    // The check and the change happen under ControllerInterface's device population lock, the
+    // one PopulateDevices() runs under, so a refresh cannot slip in between and leave a second
+    // device for the same phone.
+    GetControllerInterface().PlatformPopulateDevices([this, slot, state] {
+      if (state == SlotState::Connected && !m_has_device[slot].exchange(true))
+      {
+        GetControllerInterface().AddDevice(std::make_shared<Device>(slot, m_slots[slot]));
+      }
+      else if (state == SlotState::Free && m_has_device[slot].exchange(false))
+      {
+        const std::string name = fmt::format("Phone {}", slot + 1);
+        GetControllerInterface().RemoveDevice([&name](const auto* device) {
+          return device->GetSource() == SOURCE_NAME && device->GetName() == name;
+        });
+      }
+    });
   }
 
   void RemoveAllDevices()

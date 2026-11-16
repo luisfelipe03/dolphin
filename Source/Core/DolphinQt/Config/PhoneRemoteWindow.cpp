@@ -25,9 +25,11 @@
 #include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
 #include "Common/IniFile.h"
+#include "Core/Config/MainSettings.h"
 #include "Core/Config/WiimoteSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/HW/Wiimote.h"
+#include "Core/NetPlayProto.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 #include "DolphinQt/Settings.h"
 #include "InputCommon/ControllerEmu/ControllerEmu.h"
@@ -294,6 +296,14 @@ void PhoneRemoteWindow::ApplyProfile(int slot)
     return;
   }
 
+  // During netplay the controller setup belongs to the session; leave it alone.
+  if (NetPlay::IsNetPlayRunning())
+  {
+    ShowError(tr("Jogo em rede em andamento: o mapeamento do Jogador %1 não foi alterado.")
+                  .arg(slot + 1));
+    return;
+  }
+
   const std::string device = PR::GetDeviceQualifiedName(slot);
   auto* section = ini.GetOrCreateSection("Profile");
   section->Set("Device", device);
@@ -317,11 +327,24 @@ void PhoneRemoteWindow::ApplyProfile(int slot)
     Settings::GetQSettings().setValue(version_key, PROFILE_VERSION);
   }
 
+  // With Bluetooth passthrough the emulated Wii Remotes are not used at all, and that mode
+  // cannot be changed while a game runs: say so instead of silently doing nothing.
+  if (Config::Get(Config::MAIN_BLUETOOTH_PASSTHROUGH_ENABLED))
   {
-    Config::ConfigChangeCallbackGuard config_guard;
-    Config::SetBaseOrCurrent(Config::GetInfoForWiimoteSource(slot), WiimoteSource::Emulated);
+    ShowError(tr("O modo de passthrough do adaptador Bluetooth está ativo. Para jogar com o "
+                 "celular, escolha a opção de emular o adaptador Bluetooth do Wii nas "
+                 "configurações de controles."));
+    return;
   }
-  SConfig::GetInstance().SaveSettings();
+
+  if (Config::Get(Config::GetInfoForWiimoteSource(slot)) != WiimoteSource::Emulated)
+  {
+    {
+      Config::ConfigChangeCallbackGuard config_guard;
+      Config::SetBaseOrCurrent(Config::GetInfoForWiimoteSource(slot), WiimoteSource::Emulated);
+    }
+    SConfig::GetInstance().SaveSettings();
+  }
 }
 
 void PhoneRemoteWindow::RefreshAddresses()
