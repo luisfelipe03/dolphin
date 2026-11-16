@@ -313,7 +313,9 @@ const HOLD_STILL_RAD_S = 0.5;
 const HOLD_SWITCH_MS = 500;
 
 // Device axes follow the W3C spec: x right, y towards the top edge, z out of the screen.
-// iOS reports accelerationIncludingGravity with the opposite sign, hence `s`.
+// Safari on iOS differs from the spec (which Chrome on Android follows) in two ways:
+//  - accelerationIncludingGravity has the opposite sign, hence `s`;
+//  - rotationRate reports alpha/beta/gamma as rotation about x/y/z, instead of z/x/y.
 function onMotion(event) {
   const g = event.accelerationIncludingGravity;
   const r = event.rotationRate;
@@ -322,10 +324,13 @@ function onMotion(event) {
     return;
   }
 
-  const s = isIOS() ? -1 : 1;
+  const ios = isIOS();
+  const s = ios ? -1 : 1;
   const rad = Math.PI / 180;
   const ax = s * g.x, ay = s * g.y, az = s * g.z;
-  const rx = r.beta * rad, ry = r.gamma * rad, rz = r.alpha * rad;
+  const rx = (ios ? r.alpha : r.beta) * rad;
+  const ry = (ios ? r.beta : r.gamma) * rad;
+  const rz = (ios ? r.gamma : r.alpha) * rad;
 
   updateHold(ay, az, Math.hypot(rx, ry, rz));
 
