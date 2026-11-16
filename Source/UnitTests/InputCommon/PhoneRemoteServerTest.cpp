@@ -360,6 +360,26 @@ TEST_F(PhoneRemoteServer, ServesIndexOverTls)
   EXPECT_NE(response.head.find("Content-Type: text/html; charset=utf-8"), std::string::npos);
 }
 
+// Browsers open several connections at once, and several phones may scan together; every
+// handshake draws from the server's RNG at the same time.
+TEST_F(PhoneRemoteServer, ConcurrentHandshakesAllSucceed)
+{
+  constexpr int CLIENTS = 8;
+  std::array<int, CLIENTS> statuses{};
+  std::vector<std::thread> threads;
+  for (int i = 0; i < CLIENTS; ++i)
+  {
+    threads.emplace_back([this, i, &statuses] {
+      TestClient client(m_port);
+      statuses[i] = client.ok() ? client.Get("/").status : -1;
+    });
+  }
+  for (auto& thread : threads)
+    thread.join();
+  for (int i = 0; i < CLIENTS; ++i)
+    EXPECT_EQ(statuses[i], 200) << "client " << i;
+}
+
 TEST_F(PhoneRemoteServer, UnknownPathIs404)
 {
   TestClient traversal(m_port);

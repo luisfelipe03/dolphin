@@ -108,6 +108,16 @@ struct Server::Tls
   Tls& operator=(const Tls&) = delete;
 
   mbedtls_entropy_context entropy;
+  // The bundled mbedtls is built without MBEDTLS_THREADING_C, so the DRBG has no lock of its
+  // own, yet every connection thread draws from it during its handshake.
+  static int LockedRandom(void* self, unsigned char* output, size_t size)
+  {
+    Tls* tls = static_cast<Tls*>(self);
+    std::lock_guard lock(tls->drbg_mutex);
+    return mbedtls_ctr_drbg_random(&tls->drbg, output, size);
+  }
+
+  std::mutex drbg_mutex;
   mbedtls_ctr_drbg_context drbg;
   mbedtls_x509_crt cert;
   mbedtls_pk_context key;
@@ -233,7 +243,7 @@ bool Server::Start(std::string* error)
   }
   if (ret == 0)
   {
-    mbedtls_ssl_conf_rng(&tls->conf, mbedtls_ctr_drbg_random, &tls->drbg);
+    mbedtls_ssl_conf_rng(&tls->conf, &Tls::LockedRandom, tls.get());
     mbedtls_ssl_conf_min_version(&tls->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
                                  MBEDTLS_SSL_MINOR_VERSION_3);
     ret = mbedtls_ssl_conf_own_cert(&tls->conf, &tls->cert, &tls->key);
