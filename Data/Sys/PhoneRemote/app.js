@@ -38,6 +38,8 @@ const state = {
   lastPong: 0,
   pingTimer: null,
   wakeLock: null,
+  hold: null,
+  holdCandidateSince: 0,
 };
 
 // ---------- Identity and pairing ----------
@@ -300,26 +302,68 @@ function setupButtons() {
 
 // ---------- Motion ----------
 
-// Phone held in portrait, top edge pointing at the TV, like a Wii Remote. iOS reports
-// accelerationIncludingGravity with the opposite sign of the W3C spec (which Android follows).
-// Signs to be confirmed on real devices.
+// Two ways to hold the phone as a Wii Remote:
+//  FLAT:    screen up, top edge pointing at the TV (Wii Remote "forward" = phone +y).
+//  UPRIGHT: screen facing the player, back pointing at the TV (Wii Remote "forward" = phone -z).
+// The hold is picked from gravity and only switches while the phone is nearly still for a
+// moment, so a fast swing never flips it mid-motion.
+const HOLD_FLAT = "flat";
+const HOLD_UPRIGHT = "upright";
+const HOLD_STILL_RAD_S = 0.5;
+const HOLD_SWITCH_MS = 500;
+
+// Device axes follow the W3C spec: x right, y towards the top edge, z out of the screen.
+// iOS reports accelerationIncludingGravity with the opposite sign, hence `s`.
 function onMotion(event) {
   const g = event.accelerationIncludingGravity;
   const r = event.rotationRate;
+  if (!g || g.x === null || !r || r.alpha === null) {
+    sendInput();
+    return;
+  }
+
   const s = isIOS() ? -1 : 1;
   const rad = Math.PI / 180;
+  const ax = s * g.x, ay = s * g.y, az = s * g.z;
+  const rx = r.beta * rad, ry = r.gamma * rad, rz = r.alpha * rad;
+
+  updateHold(ay, az, Math.hypot(rx, ry, rz));
+
   const m = state.motion;
-  if (g && g.x !== null) {
-    m.up = s * g.z;
-    m.left = -s * g.x;
-    m.forward = s * g.y;
-  }
-  if (r && r.alpha !== null) {
-    m.pitchUp = r.beta * rad;
-    m.rollLeft = -r.gamma * rad;
-    m.yawLeft = r.alpha * rad;
+  m.left = -ax;
+  m.pitchUp = rx;
+  if (state.hold === HOLD_UPRIGHT) {
+    m.up = ay;
+    m.forward = -az;
+    m.yawLeft = ry;
+    m.rollLeft = rz;
+  } else {
+    m.up = az;
+    m.forward = ay;
+    m.yawLeft = rz;
+    m.rollLeft = -ry;
   }
   sendInput();
+}
+
+function updateHold(ay, az, rotationSpeed) {
+  const candidate = Math.abs(ay) > Math.abs(az) ? HOLD_UPRIGHT : HOLD_FLAT;
+  const now = performance.now();
+  if (state.hold === null || candidate === state.hold) {
+    state.hold = candidate;
+    state.holdCandidateSince = 0;
+    return;
+  }
+  if (rotationSpeed > HOLD_STILL_RAD_S) {
+    state.holdCandidateSince = 0;
+    return;
+  }
+  if (!state.holdCandidateSince) {
+    state.holdCandidateSince = now;
+  } else if (now - state.holdCandidateSince >= HOLD_SWITCH_MS) {
+    state.hold = candidate;
+    state.holdCandidateSince = 0;
+  }
 }
 
 function isIOS() {
