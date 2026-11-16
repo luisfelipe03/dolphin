@@ -7,7 +7,11 @@
 #include <chrono>
 #include <string_view>
 
+#include <cerrno>
+
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <fmt/chrono.h>
 #include <fmt/format.h>
@@ -75,6 +79,47 @@ std::chrono::system_clock::time_point ToTimePoint(const mbedtls_x509_time& t)
 const unsigned char* AsBytes(const std::string& s)
 {
   return reinterpret_cast<const unsigned char*>(s.c_str());
+}
+
+// A regular file (not a symlink) owned by us and not accessible to group or others.
+bool IsPrivateFile(const std::string& path)
+{
+  struct stat st;
+  return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
+         (st.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+}
+
+// Replaces `path` with a new file that is created owner-only (0600) from the start, so the key
+// is never readable by others, not even briefly.
+bool WritePrivateFile(const std::string& path, std::string_view contents)
+{
+  if (unlink(path.c_str()) != 0 && errno != ENOENT)
+    return false;
+
+  const int fd =
+      open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR);
+  if (fd < 0)
+    return false;
+
+  bool ok = true;
+  while (!contents.empty())
+  {
+    const ssize_t written = write(fd, contents.data(), contents.size());
+    if (written < 0 && errno == EINTR)
+      continue;
+    if (written <= 0)
+    {
+      ok = false;
+      break;
+    }
+    contents.remove_prefix(static_cast<size_t>(written));
+  }
+
+  if (close(fd) != 0)
+    ok = false;
+  if (!ok)
+    unlink(path.c_str());
+  return ok;
 }
 
 // True when the pair parses, the key matches the certificate, and it is not about to expire.
@@ -166,7 +211,7 @@ std::optional<CertificatePair> LoadOrCreateCertificate(const std::string& dir)
   const std::string key_path = dir + "key.pem";
 
   CertificatePair stored;
-  if (File::ReadFileToString(cert_path, stored.cert_pem) &&
+  if (IsPrivateFile(key_path) && File::ReadFileToString(cert_path, stored.cert_pem) &&
       File::ReadFileToString(key_path, stored.key_pem) && IsUsable(stored))
   {
     return stored;
@@ -179,8 +224,7 @@ std::optional<CertificatePair> LoadOrCreateCertificate(const std::string& dir)
     return std::nullopt;
   }
 
-  if (!File::CreateFullPath(dir) || !File::WriteStringToFile(key_path, pair->key_pem) ||
-      chmod(key_path.c_str(), S_IRUSR | S_IWUSR) != 0 ||
+  if (!File::CreateFullPath(dir) || !WritePrivateFile(key_path, pair->key_pem) ||
       !File::WriteStringToFile(cert_path, pair->cert_pem))
   {
     // The pair still works for this session; it just will not be reused next time.

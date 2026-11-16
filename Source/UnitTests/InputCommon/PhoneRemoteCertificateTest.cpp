@@ -4,6 +4,8 @@
 #include <chrono>
 #include <string>
 
+#include <sys/stat.h>
+
 #include <gtest/gtest.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_crt.h>
@@ -111,6 +113,31 @@ TEST(PhoneRemoteCertificate, CorruptFilesAreRegenerated)
   std::string on_disk;
   ASSERT_TRUE(File::ReadFileToString(dir.path + "cert.pem", on_disk));
   EXPECT_EQ(on_disk, pair->cert_pem);
+}
+
+TEST(PhoneRemoteCertificate, KeyFileIsOwnerOnly)
+{
+  TempDir dir;
+  ASSERT_TRUE(LoadOrCreateCertificate(dir.path).has_value());
+  struct stat st;
+  ASSERT_EQ(stat((dir.path + "key.pem").c_str(), &st), 0);
+  EXPECT_EQ(st.st_mode & 0777, 0600);
+}
+
+TEST(PhoneRemoteCertificate, LooseKeyPermissionsAreRegenerated)
+{
+  TempDir dir;
+  const auto first = LoadOrCreateCertificate(dir.path);
+  ASSERT_TRUE(first.has_value());
+  ASSERT_EQ(chmod((dir.path + "key.pem").c_str(), 0644), 0);
+
+  const auto second = LoadOrCreateCertificate(dir.path);
+  ASSERT_TRUE(second.has_value());
+  EXPECT_NE(second->key_pem, first->key_pem);
+
+  struct stat st;
+  ASSERT_EQ(stat((dir.path + "key.pem").c_str(), &st), 0);
+  EXPECT_EQ(st.st_mode & 0777, 0600);
 }
 
 TEST(PhoneRemoteCertificate, ExpiringCertificateIsRegenerated)
