@@ -177,6 +177,8 @@ if(UNIX AND NOT ANDROID)
   target_sources(inputcommon PRIVATE
     ControllerInterface/PhoneRemote/Protocol.cpp
     ControllerInterface/PhoneRemote/Protocol.h
+    ControllerInterface/PhoneRemote/WebSocket.cpp
+    ControllerInterface/PhoneRemote/WebSocket.h
   )
   target_compile_definitions(inputcommon PRIVATE -DCIFACE_USE_PHONE_REMOTE)
   target_link_libraries(inputcommon PRIVATE MbedTLS::mbedtls)
