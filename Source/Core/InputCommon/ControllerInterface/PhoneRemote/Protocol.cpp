@@ -26,6 +26,7 @@ enum ServerType : u8
   RUMBLE = 0x83,
   PONG = 0x84,
   REPLACED = 0x85,
+  RELEASED = 0x86,
 };
 
 constexpr size_t HELLO_SIZE = 17;
@@ -129,5 +130,9 @@ std::vector<u8> BuildPong(u32 nonce)
 std::vector<u8> BuildReplaced()
 {
   return {REPLACED};
+}
+std::vector<u8> BuildReleased()
+{
+  return {RELEASED};
 }
 }  // namespace ciface::PhoneRemote

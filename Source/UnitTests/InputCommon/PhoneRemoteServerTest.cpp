@@ -532,6 +532,8 @@ TEST_F(PhoneRemoteServer, ReleaseSlotFreesIt)
 {
   auto client = Join('a');
   m_server->ReleaseSlot(0);
+  // The page must be told, or it would treat the close as a network drop and rejoin.
+  EXPECT_EQ(client->ReadBinary(), BuildReleased());
   EXPECT_TRUE(client->IsClosedByServer());
   EXPECT_EQ(StateOf(0), SlotState::Free);
   EXPECT_TRUE(HasEvent(0, SlotState::Free));

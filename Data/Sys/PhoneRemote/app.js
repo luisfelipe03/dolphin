@@ -7,7 +7,7 @@ const BUTTONS = {
   Up: 1 << 7, Down: 1 << 8, Left: 1 << 9, Right: 1 << 10, Recenter: 1 << 11,
 };
 const MSG = { HELLO: 0x01, INPUT: 0x02, PING: 0x03, RTT: 0x04 };
-const SERVER = { SLOT: 0x81, FULL: 0x82, RUMBLE: 0x83, PONG: 0x84, REPLACED: 0x85 };
+const SERVER = { SLOT: 0x81, FULL: 0x82, RUMBLE: 0x83, PONG: 0x84, REPLACED: 0x85, RELEASED: 0x86 };
 
 const GRAVITY = 9.80665;
 const PING_INTERVAL_MS = 1000;
@@ -204,6 +204,9 @@ function handleMessage(view) {
   case SERVER.REPLACED:
     stop("Este controle foi aberto em outra aba.");
     break;
+  case SERVER.RELEASED:
+    stop("O Dolphin liberou este controle.", true);
+    break;
   case SERVER.RUMBLE:
     if (navigator.vibrate)
       navigator.vibrate(view.getUint8(1) ? 10000 : 0);
@@ -223,14 +226,25 @@ function handleMessage(view) {
   }
 }
 
-function stop(text) {
+// Stops for good: no automatic reconnection. With `canRejoin`, offers a button to join again.
+function stop(text, canRejoin = false) {
   state.stopped = true;
   state.joined = false;
   if (navigator.vibrate)
     navigator.vibrate(0);
   showOverlay(text);
+  $("overlay-action").hidden = !canRejoin;
   if (state.socket)
     state.socket.close();
+}
+
+function rejoin() {
+  state.stopped = false;
+  state.failedOpens = 0;
+  state.reconnectDelay = RECONNECT_MIN_MS;
+  $("overlay-action").hidden = true;
+  showOverlay("Conectando…");
+  connect();
 }
 
 function tickPing() {
@@ -374,6 +388,7 @@ function main() {
   state.id = loadClientId();
   setupButtons();
   $("enter").addEventListener("click", enter);
+  $("overlay-action").addEventListener("click", rejoin);
 }
 
 main();

@@ -333,7 +333,7 @@ void Server::ReleaseSlot(int slot)
   {
     std::lock_guard lock(m_mutex);
     if (Connection* owner = m_slot_owner[slot])
-      owner->Enqueue({}, true);
+      owner->Enqueue(BuildReleased(), true);
     m_slot_owner[slot] = nullptr;
     previous = m_manager.GetState(slot);
     m_manager.Release(slot);

@@ -164,6 +164,7 @@ TEST(PhoneRemoteProtocol, BuildsServerMessages)
   EXPECT_EQ(BuildRumble(false), (std::vector<u8>{0x83, 0}));
   EXPECT_EQ(BuildPong(0xAABBCCDD), (std::vector<u8>{0x84, 0xDD, 0xCC, 0xBB, 0xAA}));
   EXPECT_EQ(BuildReplaced(), (std::vector<u8>{0x85}));
+  EXPECT_EQ(BuildReleased(), (std::vector<u8>{0x86}));
 }
 
 TEST(PhoneRemoteProtocol, DefaultFrameIsNeutral)

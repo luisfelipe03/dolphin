@@ -80,4 +80,6 @@ std::vector<u8> BuildFull();
 std::vector<u8> BuildRumble(bool on);
 std::vector<u8> BuildPong(u32 nonce);
 std::vector<u8> BuildReplaced();
+// The user freed this slot in Dolphin. The page must not rejoin on its own.
+std::vector<u8> BuildReleased();
 }  // namespace ciface::PhoneRemote
