@@ -175,6 +175,8 @@ endif()
 
 if(UNIX AND NOT ANDROID)
   target_sources(inputcommon PRIVATE
+    ControllerInterface/PhoneRemote/Http.cpp
+    ControllerInterface/PhoneRemote/Http.h
     ControllerInterface/PhoneRemote/Protocol.cpp
     ControllerInterface/PhoneRemote/Protocol.h
     ControllerInterface/PhoneRemote/SlotManager.cpp
