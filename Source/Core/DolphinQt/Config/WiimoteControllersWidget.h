@@ -79,4 +79,9 @@ private:
   QCheckBox* m_wiimote_ciface;
   QToolButton* m_wiimote_refresh;
   QLabel* m_wiimote_refresh_indicator;
+
+#ifdef HAVE_PHONE_REMOTE
+  QPushButton* m_phone_remote_button;
+  class PhoneRemoteWindow* m_phone_remote_window;
+#endif
 };

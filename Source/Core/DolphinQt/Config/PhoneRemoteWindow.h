@@ -1,0 +1,56 @@
+// Copyright 2026 Dolphin Emulator Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <array>
+#include <string>
+
+#include <QDialog>
+
+#include "InputCommon/ControllerInterface/PhoneRemote/SlotManager.h"
+
+class QComboBox;
+class QLabel;
+class QPushButton;
+class QSpinBox;
+class QTimer;
+
+// Shows the QR code phones scan to become Wii Remotes, and the state of the four slots.
+// Created once and only hidden when closed: it keeps polling so a phone taking a slot gets the
+// "Phone Remote" mapping even while the window is not visible.
+class PhoneRemoteWindow final : public QDialog
+{
+  Q_OBJECT
+public:
+  explicit PhoneRemoteWindow(QWidget* parent);
+
+private:
+  struct SlotRow
+  {
+    QLabel* state;
+    QLabel* rtt;
+    QPushButton* release;
+  };
+
+  void CreateWidgets();
+  void ConnectWidgets();
+  void OnTogglePressed();
+  void Refresh();
+  void UpdateQrCode(const std::string& url);
+  // Maps the emulated Wii Remote for `slot` to that slot's phone using the bundled profile.
+  void ApplyProfile(int slot);
+  void ShowError(const QString& text);
+
+  QComboBox* m_address;
+  QSpinBox* m_port;
+  QPushButton* m_toggle;
+  QLabel* m_qr;
+  QLabel* m_url;
+  QLabel* m_error;
+  std::array<SlotRow, ciface::PhoneRemote::NUM_SLOTS> m_rows{};
+  QTimer* m_timer;
+
+  std::string m_shown_url;
+  std::array<ciface::PhoneRemote::SlotState, ciface::PhoneRemote::NUM_SLOTS> m_last_states{};
+};

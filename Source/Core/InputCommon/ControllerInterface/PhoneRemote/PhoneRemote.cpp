@@ -4,8 +4,6 @@
 #include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
 
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
 #include <mutex>
 #include <string_view>
 
@@ -86,30 +84,8 @@ public:
     for (auto& slot : m_slots)
       slot = std::make_shared<SlotIO>();
 
-    {
-      std::lock_guard lock(s_backend_mutex);
-      s_backend = this;
-    }
-
-    // TEMPORARY (removed when the Qt window lands): start without UI for device testing.
-    if (const char* autostart = std::getenv("DOLPHIN_PHONE_REMOTE_AUTOSTART");
-        autostart && std::string_view(autostart) == "1")
-    {
-      std::string error;
-      if (!StartServer(DEFAULT_PORT, &error))
-      {
-        std::fprintf(stderr, "PhoneRemote: %s\n", error.c_str());
-      }
-      else
-      {
-        const Status status = GetServerStatus();
-        for (const std::string& ip : GetLocalIPv4Addresses())
-        {
-          std::fprintf(stderr, "PhoneRemote: https://%s:%u/#t=%s\n", ip.c_str(), status.port,
-                       status.pairing_token.c_str());
-        }
-      }
-    }
+    std::lock_guard lock(s_backend_mutex);
+    s_backend = this;
   }
 
   ~InputBackend() override
@@ -179,7 +155,7 @@ public:
     status.running = true;
     status.port = m_server->GetPort();
     status.pairing_token = m_pairing_token;
-    status.slots = m_server->GetStatus();
+    status.slot_status = m_server->GetStatus();
     return status;
   }
 
@@ -353,5 +329,18 @@ std::vector<std::string> GetLocalIPv4Addresses()
 
   freeifaddrs(interfaces);
   return addresses;
+}
+}  // namespace ciface::PhoneRemote
+
+namespace ciface::PhoneRemote
+{
+std::string BuildPairingUrl(std::string_view ip, u16 port, std::string_view token)
+{
+  return fmt::format("https://{}:{}/#t={}", ip, port, token);
+}
+
+std::string GetDeviceQualifiedName(int slot)
+{
+  return fmt::format("{}/0/Phone {}", SOURCE_NAME, slot + 1);
 }
 }  // namespace ciface::PhoneRemote

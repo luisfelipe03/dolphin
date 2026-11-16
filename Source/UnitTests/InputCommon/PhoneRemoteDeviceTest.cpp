@@ -147,6 +147,18 @@ TEST(PhoneRemoteDevice, MotorDrivesRumbleSink)
   EXPECT_EQ(calls, (std::vector<bool>{true, false}));
 }
 
+TEST(PhoneRemoteApi, PairingUrlCarriesTokenInFragment)
+{
+  EXPECT_EQ(BuildPairingUrl("192.168.1.101", 8443, "abc123"),
+            "https://192.168.1.101:8443/#t=abc123");
+}
+
+TEST(PhoneRemoteApi, DeviceNameMatchesProfileDevice)
+{
+  EXPECT_EQ(GetDeviceQualifiedName(0), "PhoneRemote/0/Phone 1");
+  EXPECT_EQ(GetDeviceQualifiedName(3), "PhoneRemote/0/Phone 4");
+}
+
 TEST(PhoneRemoteApi, StartWithoutBackendFails)
 {
   std::string error;

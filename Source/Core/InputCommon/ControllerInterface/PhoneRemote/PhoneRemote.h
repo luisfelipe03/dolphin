@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Common/CommonTypes.h"
@@ -52,7 +53,7 @@ struct Status
   u16 port = 0;
   // Goes in the QR code URL as "#t=<pairing_token>". New on every Start().
   std::string pairing_token;
-  std::array<SlotStatus, NUM_SLOTS> slots{};
+  std::array<SlotStatus, NUM_SLOTS> slot_status{};
 };
 
 bool Start(u16 port, std::string* error);
@@ -61,4 +62,10 @@ Status GetStatus();
 void ReleaseSlot(int slot);
 // IPv4 addresses of the interfaces that are up, excluding loopback.
 std::vector<std::string> GetLocalIPv4Addresses();
+
+// What the QR code encodes: "https://<ip>:<port>/#t=<token>". The token stays in the fragment,
+// which the browser never sends when loading the page.
+std::string BuildPairingUrl(std::string_view ip, u16 port, std::string_view token);
+// "PhoneRemote/0/Phone <slot + 1>", as used for the Device key of a mapping profile.
+std::string GetDeviceQualifiedName(int slot);
 }  // namespace ciface::PhoneRemote

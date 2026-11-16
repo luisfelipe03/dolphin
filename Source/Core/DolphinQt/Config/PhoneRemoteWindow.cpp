@@ -1,0 +1,305 @@
+// Copyright 2026 Dolphin Emulator Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "DolphinQt/Config/PhoneRemoteWindow.h"
+
+#include <algorithm>
+
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QImage>
+#include <QLabel>
+#include <QPixmap>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <qrcodegen.hpp>
+
+#include "Common/CommonPaths.h"
+#include "Common/Config/Config.h"
+#include "Common/FileUtil.h"
+#include "Common/IniFile.h"
+#include "Core/Config/WiimoteSettings.h"
+#include "Core/ConfigManager.h"
+#include "Core/HW/Wiimote.h"
+#include "DolphinQt/QtUtils/ModalMessageBox.h"
+#include "DolphinQt/Settings.h"
+#include "InputCommon/ControllerEmu/ControllerEmu.h"
+#include "InputCommon/ControllerInterface/ControllerInterface.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
+#include "InputCommon/InputConfig.h"
+
+namespace PR = ciface::PhoneRemote;
+
+namespace
+{
+constexpr const char* PORT_SETTING = "phoneremote/port";
+constexpr int REFRESH_INTERVAL_MS = 250;
+constexpr int SLOW_RTT_MS = 50;
+constexpr int QR_BORDER_MODULES = 4;
+constexpr int QR_MIN_SIZE_PX = 280;
+constexpr const char* PROFILE_FILE = "Phone Remote.ini";
+
+QImage RenderQrCode(const std::string& text)
+{
+  const auto qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+  const int modules = qr.getSize() + 2 * QR_BORDER_MODULES;
+  const int scale = std::max(1, (QR_MIN_SIZE_PX + modules - 1) / modules);
+
+  QImage image(modules * scale, modules * scale, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  for (int y = 0; y < qr.getSize(); ++y)
+  {
+    for (int x = 0; x < qr.getSize(); ++x)
+    {
+      if (!qr.getModule(x, y))
+        continue;
+      for (int dy = 0; dy < scale; ++dy)
+      {
+        for (int dx = 0; dx < scale; ++dx)
+        {
+          image.setPixel((x + QR_BORDER_MODULES) * scale + dx, (y + QR_BORDER_MODULES) * scale + dy,
+                         qRgb(0, 0, 0));
+        }
+      }
+    }
+  }
+  return image;
+}
+
+QString StateText(PR::SlotState state)
+{
+  switch (state)
+  {
+  case PR::SlotState::Connected:
+    return QObject::tr("Conectado");
+  case PR::SlotState::Reconnecting:
+    return QObject::tr("Reconectando…");
+  case PR::SlotState::Free:
+  default:
+    return QObject::tr("Livre");
+  }
+}
+}  // namespace
+
+PhoneRemoteWindow::PhoneRemoteWindow(QWidget* parent) : QDialog(parent)
+{
+  setWindowTitle(tr("Controles por celular"));
+
+  // Phones already in a slot when the window is created keep their current mapping.
+  const PR::Status status = PR::GetStatus();
+  for (int i = 0; i < PR::NUM_SLOTS; ++i)
+    m_last_states[i] = status.slot_status[i].state;
+
+  CreateWidgets();
+  ConnectWidgets();
+  Refresh();
+}
+
+void PhoneRemoteWindow::CreateWidgets()
+{
+  m_address = new QComboBox;
+  for (const std::string& ip : PR::GetLocalIPv4Addresses())
+    m_address->addItem(QString::fromStdString(ip));
+
+  m_port = new QSpinBox;
+  m_port->setRange(1024, 65535);
+  m_port->setValue(Settings::GetQSettings()
+                       .value(QLatin1String(PORT_SETTING), static_cast<int>(PR::DEFAULT_PORT))
+                       .toInt());
+
+  m_toggle = new QPushButton;
+
+  auto* server_row = new QHBoxLayout;
+  server_row->addWidget(new QLabel(tr("Endereço:")));
+  server_row->addWidget(m_address, 1);
+  server_row->addWidget(new QLabel(tr("Porta:")));
+  server_row->addWidget(m_port);
+  server_row->addWidget(m_toggle);
+
+  m_qr = new QLabel;
+  m_qr->setAlignment(Qt::AlignCenter);
+  m_qr->setMinimumSize(QR_MIN_SIZE_PX, QR_MIN_SIZE_PX);
+
+  m_url = new QLabel;
+  m_url->setAlignment(Qt::AlignCenter);
+  m_url->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  m_url->setWordWrap(true);
+
+  m_error = new QLabel;
+  m_error->setWordWrap(true);
+  m_error->setStyleSheet(QStringLiteral("color: #d9534f;"));
+  m_error->hide();
+
+  auto* help = new QLabel(tr("Escaneie com a câmera do celular, abra no Safari ou Chrome, aceite o "
+                             "aviso de certificado e toque em Entrar."));
+  help->setWordWrap(true);
+  help->setAlignment(Qt::AlignCenter);
+
+  auto* slots_box = new QGroupBox(tr("Jogadores"));
+  auto* slots_layout = new QGridLayout(slots_box);
+  for (int i = 0; i < PR::NUM_SLOTS; ++i)
+  {
+    SlotRow& row = m_rows[i];
+    row.state = new QLabel;
+    row.rtt = new QLabel;
+    row.rtt->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    row.release = new QPushButton(tr("Liberar"));
+    slots_layout->addWidget(new QLabel(tr("Jogador %1").arg(i + 1)), i, 0);
+    slots_layout->addWidget(row.state, i, 1);
+    slots_layout->addWidget(row.rtt, i, 2);
+    slots_layout->addWidget(row.release, i, 3);
+  }
+  slots_layout->setColumnStretch(1, 1);
+
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+
+  auto* layout = new QVBoxLayout(this);
+  layout->addLayout(server_row);
+  layout->addWidget(m_error);
+  layout->addWidget(m_qr);
+  layout->addWidget(m_url);
+  layout->addWidget(help);
+  layout->addWidget(slots_box);
+  layout->addWidget(buttons);
+
+  m_timer = new QTimer(this);
+  m_timer->setInterval(REFRESH_INTERVAL_MS);
+}
+
+void PhoneRemoteWindow::ConnectWidgets()
+{
+  connect(m_toggle, &QPushButton::clicked, this, &PhoneRemoteWindow::OnTogglePressed);
+  connect(m_address, &QComboBox::currentIndexChanged, this, [this] {
+    m_shown_url.clear();
+    Refresh();
+  });
+  connect(m_timer, &QTimer::timeout, this, &PhoneRemoteWindow::Refresh);
+  for (int i = 0; i < PR::NUM_SLOTS; ++i)
+    connect(m_rows[i].release, &QPushButton::clicked, this, [i] { PR::ReleaseSlot(i); });
+  m_timer->start();
+}
+
+void PhoneRemoteWindow::OnTogglePressed()
+{
+  if (PR::GetStatus().running)
+  {
+    PR::Stop();
+    Refresh();
+    return;
+  }
+
+  const int answer = ModalMessageBox::question(
+      this, tr("Controles por celular"),
+      tr("Quando um celular entrar numa vaga, o mapeamento do Wii Remote daquela vaga será "
+         "substituído pelo perfil \"Phone Remote\". Continuar?"));
+  if (answer != QMessageBox::Yes)
+    return;
+
+  const u16 port = static_cast<u16>(m_port->value());
+  Settings::GetQSettings().setValue(QLatin1String(PORT_SETTING), port);
+
+  std::string error;
+  if (!PR::Start(port, &error))
+  {
+    ShowError(tr("Não foi possível ligar o servidor: %1\n\nSe a porta estiver em uso, escolha "
+                 "outra. Se os celulares não conseguirem abrir a página, permita conexões de "
+                 "entrada para o Dolphin no firewall do macOS.")
+                  .arg(QString::fromStdString(error)));
+    return;
+  }
+
+  m_error->hide();
+  m_last_states = {};
+  Refresh();
+}
+
+void PhoneRemoteWindow::Refresh()
+{
+  const PR::Status status = PR::GetStatus();
+
+  m_toggle->setText(status.running ? tr("Desligar") : tr("Ligar"));
+  m_port->setEnabled(!status.running);
+
+  if (status.running && m_address->count() > 0)
+  {
+    UpdateQrCode(PR::BuildPairingUrl(m_address->currentText().toStdString(), status.port,
+                                     status.pairing_token));
+  }
+  else
+  {
+    m_shown_url.clear();
+    m_qr->clear();
+    m_qr->setText(status.running ? tr("Nenhuma rede encontrada.") :
+                                   tr("Clique em Ligar para mostrar o QR code."));
+    m_url->clear();
+  }
+
+  for (int i = 0; i < PR::NUM_SLOTS; ++i)
+  {
+    const PR::SlotStatus& slot = status.slot_status[i];
+    SlotRow& row = m_rows[i];
+    row.state->setText(StateText(slot.state));
+    row.release->setEnabled(slot.state != PR::SlotState::Free);
+
+    const bool show_rtt = slot.state == PR::SlotState::Connected && slot.rtt_ms > 0;
+    row.rtt->setText(show_rtt ? tr("%1 ms").arg(slot.rtt_ms) : QString());
+    row.rtt->setStyleSheet(
+        show_rtt && slot.rtt_ms > SLOW_RTT_MS ? QStringLiteral("color: #d9534f;") : QString());
+
+    // A phone taking a free slot gets the profile; a phone coming back does not.
+    if (m_last_states[i] == PR::SlotState::Free && slot.state == PR::SlotState::Connected)
+      ApplyProfile(i);
+    m_last_states[i] = slot.state;
+  }
+}
+
+void PhoneRemoteWindow::UpdateQrCode(const std::string& url)
+{
+  if (url == m_shown_url)
+    return;
+  m_shown_url = url;
+  m_qr->setPixmap(QPixmap::fromImage(RenderQrCode(url)));
+  m_url->setText(QString::fromStdString(url));
+}
+
+void PhoneRemoteWindow::ApplyProfile(int slot)
+{
+  Common::IniFile ini;
+  const std::string path =
+      File::GetSysDirectory() + "Profiles" DIR_SEP "Wiimote" DIR_SEP + std::string(PROFILE_FILE);
+  if (!ini.Load(path))
+  {
+    ShowError(tr("Perfil não encontrado: %1").arg(QString::fromStdString(path)));
+    return;
+  }
+
+  auto* section = ini.GetOrCreateSection("Profile");
+  section->Set("Device", PR::GetDeviceQualifiedName(slot));
+
+  auto* controller = Wiimote::GetConfig()->GetController(slot);
+  {
+    const auto lock = ControllerEmu::EmulatedController::GetStateLock();
+    controller->LoadConfig(section);
+    controller->UpdateReferences(g_controller_interface);
+  }
+  Wiimote::GetConfig()->SaveConfig();
+
+  {
+    Config::ConfigChangeCallbackGuard config_guard;
+    Config::SetBaseOrCurrent(Config::GetInfoForWiimoteSource(slot), WiimoteSource::Emulated);
+  }
+  SConfig::GetInstance().SaveSettings();
+}
+
+void PhoneRemoteWindow::ShowError(const QString& text)
+{
+  m_error->setText(text);
+  m_error->show();
+}

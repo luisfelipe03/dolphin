@@ -473,6 +473,15 @@ PRIVATE
   implot
 )
 
+if(UNIX AND NOT ANDROID)
+  target_sources(dolphin-emu PRIVATE
+    Config/PhoneRemoteWindow.cpp
+    Config/PhoneRemoteWindow.h
+  )
+  target_compile_definitions(dolphin-emu PRIVATE HAVE_PHONE_REMOTE)
+  target_link_libraries(dolphin-emu PRIVATE qrcodegen)
+endif()
+
 if(ENABLE_SDL)
   target_link_libraries(dolphin-emu
   PRIVATE

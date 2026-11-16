@@ -35,6 +35,9 @@
 #include "Core/WiiUtils.h"
 
 #include "DolphinQt/Config/Mapping/MappingWindow.h"
+#ifdef HAVE_PHONE_REMOTE
+#include "DolphinQt/Config/PhoneRemoteWindow.h"
+#endif
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
 #include "DolphinQt/QtUtils/QueueOnObject.h"
@@ -269,6 +272,17 @@ void WiimoteControllersWidget::CreateLayout()
   m_wiimote_layout->addWidget(m_wiimote_speaker_data, m_wiimote_layout->rowCount(), 1, 1, -1);
 
   m_wiimote_layout->addWidget(m_wiimote_ciface, m_wiimote_layout->rowCount(), 0, 1, -1);
+
+#ifdef HAVE_PHONE_REMOTE
+  m_phone_remote_window = new PhoneRemoteWindow(this);
+  m_phone_remote_button = new NonDefaultQPushButton(tr("Controles por celular…"));
+  connect(m_phone_remote_button, &QPushButton::clicked, this, [this] {
+    m_phone_remote_window->show();
+    m_phone_remote_window->raise();
+    m_phone_remote_window->activateWindow();
+  });
+  m_wiimote_layout->addWidget(m_phone_remote_button, m_wiimote_layout->rowCount(), 1, 1, -1);
+#endif
 
   int continuous_scanning_row = m_wiimote_layout->rowCount();
 
