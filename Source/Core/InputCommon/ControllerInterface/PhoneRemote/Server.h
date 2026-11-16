@@ -1,0 +1,94 @@
+// Copyright 2026 Dolphin Emulator Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include "Common/CommonTypes.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/Certificate.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/SlotIO.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/SlotManager.h"
+
+namespace ciface::PhoneRemote
+{
+struct SlotStatus
+{
+  SlotState state = SlotState::Free;
+  u16 rtt_ms = 0;
+};
+
+struct ServerConfig
+{
+  // 0 picks an ephemeral port (tests).
+  u16 port = 8443;
+  std::string bind_address = "0.0.0.0";
+  // Directory with index.html, app.js and style.css.
+  std::string web_root;
+  CertificatePair certificate;
+};
+
+// HTTPS + WebSocket server for the phone page. One thread accepts connections and each
+// connection runs on its own thread; every TLS operation on a connection happens on its thread.
+class Server
+{
+public:
+  // on_slot_change(slot, new_state) runs on a server thread, never while server locks that
+  // GetStatus() needs are held, and never from Stop().
+  Server(ServerConfig config, std::array<std::shared_ptr<SlotIO>, NUM_SLOTS> slots,
+         std::function<void(int, SlotState)> on_slot_change);
+  ~Server();
+
+  Server(const Server&) = delete;
+  Server& operator=(const Server&) = delete;
+
+  // Returns false and fills `error` if the server cannot listen.
+  bool Start(std::string* error);
+  // Closes every connection, joins all threads and frees every slot.
+  void Stop();
+
+  u16 GetPort() const;
+  std::array<SlotStatus, NUM_SLOTS> GetStatus() const;
+  // Drops the slot's connection, if any, and frees the slot.
+  void ReleaseSlot(int slot);
+
+private:
+  struct Connection;
+  struct Tls;
+
+  void AcceptLoop();
+  void ReapFinishedConnections();
+  void RunConnection(Connection* connection);
+  void RunWebSocket(Connection* connection, std::chrono::steady_clock::time_point deadline);
+  bool JoinSlot(Connection* connection, const ClientId& id);
+  void LeaveSlot(Connection* connection);
+
+  ServerConfig m_config;
+  std::array<std::shared_ptr<SlotIO>, NUM_SLOTS> m_slots;
+  std::function<void(int, SlotState)> m_on_slot_change;
+
+  std::unique_ptr<Tls> m_tls;
+  std::atomic<bool> m_running = false;
+  std::thread m_accept_thread;
+  u16 m_port = 0;
+
+  // Serializes slot transitions with their callbacks so events arrive in order.
+  // Always taken before m_mutex.
+  std::mutex m_callback_mutex;
+
+  mutable std::mutex m_mutex;
+  SlotManager m_manager;
+  std::array<Connection*, NUM_SLOTS> m_slot_owner{};
+  std::array<u16, NUM_SLOTS> m_rtt{};
+  std::list<std::unique_ptr<Connection>> m_connections;
+  int m_next_connection_id = 0;
+};
+}  // namespace ciface::PhoneRemote

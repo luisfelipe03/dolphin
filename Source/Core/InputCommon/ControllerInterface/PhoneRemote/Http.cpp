@@ -61,6 +61,8 @@ std::string_view StatusText(int status)
     return "OK";
   case 400:
     return "Bad Request";
+  case 403:
+    return "Forbidden";
   case 404:
     return "Not Found";
   default:

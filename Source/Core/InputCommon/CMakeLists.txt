@@ -181,6 +181,9 @@ if(UNIX AND NOT ANDROID)
     ControllerInterface/PhoneRemote/Http.h
     ControllerInterface/PhoneRemote/Protocol.cpp
     ControllerInterface/PhoneRemote/Protocol.h
+    ControllerInterface/PhoneRemote/Server.cpp
+    ControllerInterface/PhoneRemote/Server.h
+    ControllerInterface/PhoneRemote/SlotIO.h
     ControllerInterface/PhoneRemote/SlotManager.cpp
     ControllerInterface/PhoneRemote/SlotManager.h
     ControllerInterface/PhoneRemote/WebSocket.cpp
