@@ -752,6 +752,10 @@ dolphin_add_bundled_library(expr Externals/expr)
 
 dolphin_add_bundled_library(FatFs Externals/FatFs)
 
+if(UNIX AND NOT ANDROID)
+  add_subdirectory(Externals/qrcodegen)
+endif()
+
 if (USE_RETRO_ACHIEVEMENTS)
   dolphin_add_bundled_library(rcheevos Externals/rcheevos)
 endif()
