@@ -11,6 +11,7 @@
 #include "InputCommon/ControllerInterface/PhoneRemote/SlotManager.h"
 
 class QComboBox;
+class QShowEvent;
 class QLabel;
 class QPushButton;
 class QSpinBox;
@@ -33,7 +34,9 @@ private:
     QPushButton* release;
   };
 
+  void showEvent(QShowEvent* event) override;
   void CreateWidgets();
+  void RefreshAddresses();
   void ConnectWidgets();
   void OnTogglePressed();
   void Refresh();

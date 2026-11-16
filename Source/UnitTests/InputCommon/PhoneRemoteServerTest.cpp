@@ -95,7 +95,7 @@ struct HttpResponse
 class TestClient
 {
 public:
-  explicit TestClient(u16 port) : m_port(port)
+  explicit TestClient(u16 port, const char* host = "127.0.0.1") : m_port(port)
   {
     mbedtls_net_init(&m_net);
     mbedtls_ssl_init(&m_ssl);
@@ -103,9 +103,9 @@ public:
     mbedtls_entropy_init(&m_entropy);
     mbedtls_ctr_drbg_init(&m_drbg);
 
-    m_ok = mbedtls_ctr_drbg_seed(&m_drbg, mbedtls_entropy_func, &m_entropy, nullptr, 0) == 0 &&
-           mbedtls_net_connect(&m_net, "127.0.0.1", std::to_string(port).c_str(),
-                               MBEDTLS_NET_PROTO_TCP) == 0;
+    m_ok =
+        mbedtls_ctr_drbg_seed(&m_drbg, mbedtls_entropy_func, &m_entropy, nullptr, 0) == 0 &&
+        mbedtls_net_connect(&m_net, host, std::to_string(port).c_str(), MBEDTLS_NET_PROTO_TCP) == 0;
     if (!m_ok)
       return;
 
@@ -561,6 +561,29 @@ TEST_F(PhoneRemoteServer, ReleaseSlotFreesIt)
   std::vector<u8> reply;
   auto other = Join('b', &reply);
   EXPECT_EQ(reply, BuildSlot(0));
+}
+
+// Bound to every address, the server must answer over IPv6 too (IPv6-only networks such as some
+// iPhone hotspots) without losing IPv4.
+TEST_F(PhoneRemoteServer, AnyAddressServesIpv4AndIpv6)
+{
+  static const std::optional<CertificatePair> certificate = GenerateCertificate();
+  ServerConfig config;
+  config.port = 0;
+  config.web_root = m_web_root;
+  config.certificate = *certificate;
+  config.pairing_token = PAIRING_TOKEN;
+  Server server(config, m_slots, [](int, SlotState) {});
+  std::string error;
+  ASSERT_TRUE(server.Start(&error)) << error;
+
+  TestClient v4(server.GetPort());
+  ASSERT_TRUE(v4.ok());
+  EXPECT_EQ(v4.Get("/").status, 200);
+
+  TestClient v6(server.GetPort(), "::1");
+  ASSERT_TRUE(v6.ok());
+  EXPECT_EQ(v6.Get("/").status, 200);
 }
 
 TEST_F(PhoneRemoteServer, StartFailsOnBusyPort)

@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -104,8 +105,8 @@ PhoneRemoteWindow::PhoneRemoteWindow(QWidget* parent) : QDialog(parent)
 void PhoneRemoteWindow::CreateWidgets()
 {
   m_address = new QComboBox;
-  for (const std::string& ip : PR::GetLocalIPv4Addresses())
-    m_address->addItem(QString::fromStdString(ip));
+  m_address->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+  RefreshAddresses();
 
   m_port = new QSpinBox;
   m_port->setRange(1024, 65535);
@@ -201,6 +202,7 @@ void PhoneRemoteWindow::OnTogglePressed()
   if (answer != QMessageBox::Yes)
     return;
 
+  RefreshAddresses();
   const u16 port = static_cast<u16>(m_port->value());
   Settings::GetQSettings().setValue(QLatin1String(PORT_SETTING), port);
 
@@ -299,6 +301,26 @@ void PhoneRemoteWindow::ApplyProfile(int slot)
     Config::SetBaseOrCurrent(Config::GetInfoForWiimoteSource(slot), WiimoteSource::Emulated);
   }
   SConfig::GetInstance().SaveSettings();
+}
+
+void PhoneRemoteWindow::RefreshAddresses()
+{
+  // The network may have changed since Dolphin started (e.g. switching to a phone's hotspot).
+  const QString selected = m_address->currentText();
+  const QSignalBlocker blocker(m_address);
+  m_address->clear();
+  for (const std::string& ip : PR::GetLocalAddresses())
+    m_address->addItem(QString::fromStdString(ip));
+  const int index = m_address->findText(selected);
+  m_address->setCurrentIndex(index >= 0 ? index : 0);
+  m_shown_url.clear();
+}
+
+void PhoneRemoteWindow::showEvent(QShowEvent* event)
+{
+  RefreshAddresses();
+  Refresh();
+  QDialog::showEvent(event);
 }
 
 void PhoneRemoteWindow::ShowError(const QString& text)

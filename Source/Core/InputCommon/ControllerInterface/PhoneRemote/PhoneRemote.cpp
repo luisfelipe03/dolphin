@@ -307,28 +307,59 @@ void ReleaseSlot(int slot)
     s_backend->ReleaseServerSlot(slot);
 }
 
-std::vector<std::string> GetLocalIPv4Addresses()
+bool IsReachableAddress(std::string_view ip)
 {
-  std::vector<std::string> addresses;
+  in_addr v4;
+  in6_addr v6;
+  const std::string text(ip);
+  if (inet_pton(AF_INET, text.c_str(), &v4) == 1)
+  {
+    const u32 host = ntohl(v4.s_addr);
+    const bool loopback = (host >> 24) == 127;
+    const bool link_local = (host >> 16) == 0xA9FE;         // 169.254.0.0/16
+    const bool translation = (host & ~0x7u) == 0xC0000000;  // 192.0.0.0/29
+    return !loopback && !link_local && !translation && host != 0;
+  }
+  if (inet_pton(AF_INET6, text.c_str(), &v6) == 1)
+  {
+    return !IN6_IS_ADDR_LOOPBACK(&v6) && !IN6_IS_ADDR_LINKLOCAL(&v6) &&
+           !IN6_IS_ADDR_UNSPECIFIED(&v6) && !IN6_IS_ADDR_MULTICAST(&v6) &&
+           !IN6_IS_ADDR_V4MAPPED(&v6);
+  }
+  return false;
+}
+
+std::vector<std::string> GetLocalAddresses()
+{
+  std::vector<std::string> v4_addresses;
+  std::vector<std::string> v6_addresses;
   ifaddrs* interfaces = nullptr;
   if (getifaddrs(&interfaces) != 0)
-    return addresses;
+    return v4_addresses;
 
   for (const ifaddrs* it = interfaces; it; it = it->ifa_next)
   {
-    if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET)
-      continue;
-    if ((it->ifa_flags & IFF_UP) == 0 || (it->ifa_flags & IFF_LOOPBACK) != 0)
+    if (!it->ifa_addr || (it->ifa_flags & IFF_UP) == 0 || (it->ifa_flags & IFF_LOOPBACK) != 0)
       continue;
 
-    char text[INET_ADDRSTRLEN];
-    const auto* address = reinterpret_cast<const sockaddr_in*>(it->ifa_addr);
-    if (inet_ntop(AF_INET, &address->sin_addr, text, sizeof(text)))
-      addresses.emplace_back(text);
+    char text[INET6_ADDRSTRLEN];
+    if (it->ifa_addr->sa_family == AF_INET)
+    {
+      const auto* address = reinterpret_cast<const sockaddr_in*>(it->ifa_addr);
+      if (inet_ntop(AF_INET, &address->sin_addr, text, sizeof(text)) && IsReachableAddress(text))
+        v4_addresses.emplace_back(text);
+    }
+    else if (it->ifa_addr->sa_family == AF_INET6)
+    {
+      const auto* address = reinterpret_cast<const sockaddr_in6*>(it->ifa_addr);
+      if (inet_ntop(AF_INET6, &address->sin6_addr, text, sizeof(text)) && IsReachableAddress(text))
+        v6_addresses.emplace_back(text);
+    }
   }
-
   freeifaddrs(interfaces);
-  return addresses;
+
+  v4_addresses.insert(v4_addresses.end(), v6_addresses.begin(), v6_addresses.end());
+  return v4_addresses;
 }
 }  // namespace ciface::PhoneRemote
 
@@ -336,6 +367,9 @@ namespace ciface::PhoneRemote
 {
 std::string BuildPairingUrl(std::string_view ip, u16 port, std::string_view token)
 {
+  // IPv6 literals go in brackets in a URL.
+  if (ip.find(':') != std::string_view::npos)
+    return fmt::format("https://[{}]:{}/#t={}", ip, port, token);
   return fmt::format("https://{}:{}/#t={}", ip, port, token);
 }
 

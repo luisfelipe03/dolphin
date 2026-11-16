@@ -153,6 +153,34 @@ TEST(PhoneRemoteApi, PairingUrlCarriesTokenInFragment)
             "https://192.168.1.101:8443/#t=abc123");
 }
 
+TEST(PhoneRemoteApi, PairingUrlBracketsIpv6)
+{
+  EXPECT_EQ(BuildPairingUrl("2804:18:6076:4e19::1", 8443, "abc"),
+            "https://[2804:18:6076:4e19::1]:8443/#t=abc");
+}
+
+TEST(PhoneRemoteApi, OnlyReachableAddressesAreOffered)
+{
+  // Addresses a phone on the same network can reach.
+  EXPECT_TRUE(IsReachableAddress("192.168.1.101"));
+  EXPECT_TRUE(IsReachableAddress("172.20.10.2"));
+  EXPECT_TRUE(IsReachableAddress("2804:18:6076:4e19:14e8:ed57:95aa:2da1"));
+  EXPECT_TRUE(IsReachableAddress("fd12:3456::1"));
+
+  // Loopback, link-local (needs a zone id browsers do not accept) and the 464XLAT address
+  // macOS creates on IPv6-only networks such as an iPhone hotspot.
+  EXPECT_FALSE(IsReachableAddress("127.0.0.1"));
+  EXPECT_FALSE(IsReachableAddress("169.254.10.20"));
+  EXPECT_FALSE(IsReachableAddress("192.0.0.2"));
+  EXPECT_FALSE(IsReachableAddress("192.0.0.7"));
+  EXPECT_FALSE(IsReachableAddress("::1"));
+  EXPECT_FALSE(IsReachableAddress("fe80::8db:524:553f:207e"));
+  EXPECT_FALSE(IsReachableAddress(""));
+
+  // 192.0.0.8 and up are outside the 192.0.0.0/29 translation range.
+  EXPECT_TRUE(IsReachableAddress("192.0.0.8"));
+}
+
 TEST(PhoneRemoteApi, DeviceNameMatchesProfileDevice)
 {
   EXPECT_EQ(GetDeviceQualifiedName(0), "PhoneRemote/0/Phone 1");

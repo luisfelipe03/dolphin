@@ -60,8 +60,12 @@ bool Start(u16 port, std::string* error);
 void Stop();
 Status GetStatus();
 void ReleaseSlot(int slot);
-// IPv4 addresses of the interfaces that are up, excluding loopback.
-std::vector<std::string> GetLocalIPv4Addresses();
+// Addresses of the interfaces that are up that a phone on the same network can reach: IPv4
+// first, then IPv6 (see IsReachableAddress).
+std::vector<std::string> GetLocalAddresses();
+// False for loopback, link-local (IPv6 link-local needs a zone id that browsers reject) and the
+// 192.0.0.0/29 range macOS uses for 464XLAT on IPv6-only networks such as some iPhone hotspots.
+bool IsReachableAddress(std::string_view ip);
 
 // What the QR code encodes: "https://<ip>:<port>/#t=<token>". The token stays in the fragment,
 // which the browser never sends when loading the page.

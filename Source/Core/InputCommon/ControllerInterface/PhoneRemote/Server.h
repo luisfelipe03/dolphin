@@ -30,7 +30,8 @@ struct ServerConfig
 {
   // 0 picks an ephemeral port (tests).
   u16 port = 8443;
-  std::string bind_address = "0.0.0.0";
+  // "::" listens on every IPv6 and IPv4 address (dual stack).
+  std::string bind_address = "::";
   // Directory with index.html, app.js and style.css.
   std::string web_root;
   CertificatePair certificate;
