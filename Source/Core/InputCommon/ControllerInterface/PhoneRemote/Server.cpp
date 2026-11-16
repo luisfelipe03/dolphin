@@ -552,7 +552,12 @@ void Server::RunWebSocket(Connection* connection, Clock::time_point hello_deadli
             }
             else if constexpr (std::is_same_v<T, InputFrame>)
             {
-              if (joined)
+              if (!joined)
+                return;
+              // The slot may have been released or taken over by another tab since the last
+              // outbox check; never write into a slot this connection no longer owns.
+              std::lock_guard lock(m_mutex);
+              if (m_slot_owner[connection->slot] == connection)
                 m_slots[connection->slot]->SetFrame(m);
             }
             else if constexpr (std::is_same_v<T, Ping>)

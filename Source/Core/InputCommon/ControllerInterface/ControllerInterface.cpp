@@ -33,6 +33,9 @@
 #ifdef CIFACE_USE_DUALSHOCKUDPCLIENT
 #include "InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPClient.h"
 #endif
+#ifdef CIFACE_USE_PHONE_REMOTE
+#include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
+#endif
 #ifdef CIFACE_USE_STEAMDECK
 #include "InputCommon/ControllerInterface/SteamDeck/SteamDeck.h"
 #endif
@@ -81,6 +84,9 @@ void ControllerInterface::Initialize(const WindowSystemInfo& wsi)
 #endif
 #ifdef CIFACE_USE_DUALSHOCKUDPCLIENT
   m_input_backends.emplace_back(ciface::DualShockUDPClient::CreateInputBackend(this));
+#endif
+#ifdef CIFACE_USE_PHONE_REMOTE
+  m_input_backends.emplace_back(ciface::PhoneRemote::CreateInputBackend(this));
 #endif
 #ifdef CIFACE_USE_STEAMDECK
   m_input_backends.emplace_back(ciface::SteamDeck::CreateInputBackend(this));

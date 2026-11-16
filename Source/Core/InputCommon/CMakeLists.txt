@@ -179,6 +179,8 @@ if(UNIX AND NOT ANDROID)
     ControllerInterface/PhoneRemote/Certificate.h
     ControllerInterface/PhoneRemote/Http.cpp
     ControllerInterface/PhoneRemote/Http.h
+    ControllerInterface/PhoneRemote/PhoneRemote.cpp
+    ControllerInterface/PhoneRemote/PhoneRemote.h
     ControllerInterface/PhoneRemote/Protocol.cpp
     ControllerInterface/PhoneRemote/Protocol.h
     ControllerInterface/PhoneRemote/Server.cpp

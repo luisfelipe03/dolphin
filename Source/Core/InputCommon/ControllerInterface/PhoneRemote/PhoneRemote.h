@@ -1,0 +1,62 @@
+// Copyright 2026 Dolphin Emulator Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Phones on the local network as Wii Remotes: each phone opens a web page served by Dolphin and
+// streams buttons, accelerometer and gyroscope over a WebSocket.
+
+#pragma once
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Common/CommonTypes.h"
+#include "InputCommon/ControllerInterface/CoreDevice.h"
+#include "InputCommon/ControllerInterface/InputBackend.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/Protocol.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/Server.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/SlotIO.h"
+
+namespace ciface::PhoneRemote
+{
+constexpr char SOURCE_NAME[] = "PhoneRemote";
+constexpr u16 DEFAULT_PORT = 8443;
+
+// One phone slot, exposed as "PhoneRemote/0/Phone <slot + 1>".
+class Device final : public Core::Device
+{
+public:
+  Device(int slot, std::shared_ptr<SlotIO> io);
+
+  std::string GetName() const override;
+  std::string GetSource() const override;
+  std::optional<int> GetPreferredId() const override;
+  int GetSortPriority() const override;
+  Core::DeviceRemoval UpdateInput() override;
+
+private:
+  const int m_slot;
+  const std::shared_ptr<SlotIO> m_io;
+  // Snapshot read by the inputs; refreshed in UpdateInput().
+  InputFrame m_state;
+};
+
+std::unique_ptr<ciface::InputBackend> CreateInputBackend(ControllerInterface* controller_interface);
+
+// API for the UI. Safe to call from any thread. Without a live backend, Start() fails.
+struct Status
+{
+  bool running = false;
+  u16 port = 0;
+  std::array<SlotStatus, NUM_SLOTS> slots{};
+};
+
+bool Start(u16 port, std::string* error);
+void Stop();
+Status GetStatus();
+void ReleaseSlot(int slot);
+// IPv4 addresses of the interfaces that are up, excluding loopback.
+std::vector<std::string> GetLocalIPv4Addresses();
+}  // namespace ciface::PhoneRemote
