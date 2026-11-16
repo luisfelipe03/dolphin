@@ -4,7 +4,10 @@
 #include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
 
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
+#include <string_view>
 
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -83,8 +86,30 @@ public:
     for (auto& slot : m_slots)
       slot = std::make_shared<SlotIO>();
 
-    std::lock_guard lock(s_backend_mutex);
-    s_backend = this;
+    {
+      std::lock_guard lock(s_backend_mutex);
+      s_backend = this;
+    }
+
+    // TEMPORARY (removed when the Qt window lands): start without UI for device testing.
+    if (const char* autostart = std::getenv("DOLPHIN_PHONE_REMOTE_AUTOSTART");
+        autostart && std::string_view(autostart) == "1")
+    {
+      std::string error;
+      if (!StartServer(DEFAULT_PORT, &error))
+      {
+        std::fprintf(stderr, "PhoneRemote: %s\n", error.c_str());
+      }
+      else
+      {
+        const Status status = GetServerStatus();
+        for (const std::string& ip : GetLocalIPv4Addresses())
+        {
+          std::fprintf(stderr, "PhoneRemote: https://%s:%u/#t=%s\n", ip.c_str(), status.port,
+                       status.pairing_token.c_str());
+        }
+      }
+    }
   }
 
   ~InputBackend() override

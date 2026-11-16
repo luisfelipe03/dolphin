@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#111214">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Controle Dolphin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="start" class="screen">
+    <h1>Controle Dolphin</h1>
+    <p id="start-text">Toque em Entrar para usar este celular como Wii Remote.</p>
+    <button id="enter" type="button">Entrar</button>
+    <p id="start-warning" class="warning" hidden></p>
+  </main>
+
+  <main id="pad" class="screen" hidden>
+    <header class="bar">
+      <div class="leds" aria-label="Número do jogador">
+        <i data-led="0"></i><i data-led="1"></i><i data-led="2"></i><i data-led="3"></i>
+      </div>
+      <span id="no-motion" class="rtt slow" hidden>sem sensor de movimento</span>
+      <span id="rtt" class="rtt">-- ms</span>
+    </header>
+
+    <div class="btn big a" data-button="A">A</div>
+
+    <div class="strip">
+      <div class="btn small" data-button="Minus">−</div>
+      <div class="btn small" data-button="Home">Home</div>
+      <div class="btn small" data-button="Plus">+</div>
+      <div class="btn small" data-button="One">1</div>
+      <div class="btn small" data-button="Two">2</div>
+    </div>
+    <div class="strip">
+      <div class="btn small" data-button="Left">◀</div>
+      <div class="btn small" data-button="Up">▲</div>
+      <div class="btn small" data-button="Down">▼</div>
+      <div class="btn small" data-button="Right">▶</div>
+    </div>
+
+    <div class="btn big b" data-button="B">B</div>
+
+    <div class="btn footer" data-button="Recenter">Recentrar mira</div>
+
+    <div id="overlay" class="overlay" hidden>
+      <p id="overlay-text"></p>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
