@@ -65,8 +65,9 @@ bool IsLocalPeer(const sockaddr* peer, std::span<const LocalNetwork> networks);
 class Server
 {
 public:
-  // on_slot_change(slot, new_state) runs on a server thread, never while server locks that
-  // GetStatus() needs are held, and never from Stop().
+  // on_slot_change(slot, new_state) runs on a server thread, never while the locks GetStatus()
+  // needs are held. Stop() itself reports nothing, but connections winding down during Stop()
+  // may still report Reconnecting; the caller removes its devices after Stop() returns.
   Server(ServerConfig config, std::array<std::shared_ptr<SlotIO>, NUM_SLOTS> slots,
          std::function<void(int, SlotState)> on_slot_change);
   ~Server();
@@ -91,7 +92,8 @@ private:
   void AcceptLoop();
   void ReapFinishedConnections();
   void RunConnection(Connection* connection);
-  void RunWebSocket(Connection* connection, std::chrono::steady_clock::time_point deadline);
+  void RunWebSocket(Connection* connection, std::chrono::steady_clock::time_point deadline,
+                    std::vector<u8> buffer);
   bool JoinSlot(Connection* connection, const ClientId& id);
   void LeaveSlot(Connection* connection);
 

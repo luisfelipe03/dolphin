@@ -17,6 +17,7 @@ Request MakeUpgrade(std::string method, std::string path, bool with_key)
   request.method = std::move(method);
   request.path = std::move(path);
   request.headers["upgrade"] = "websocket";
+  request.headers["sec-websocket-version"] = "13";
   if (with_key)
     request.headers["sec-websocket-key"] = "dGhlIHNhbXBsZSBub25jZQ==";
   return request;
@@ -113,6 +114,14 @@ TEST(PhoneRemoteHttp, DetectsWebSocketUpgrade)
   Request no_upgrade = MakeUpgrade("GET", "/ws", true);
   no_upgrade.headers.erase("upgrade");
   EXPECT_FALSE(IsWebSocketUpgrade(no_upgrade));
+
+  // Only the protocol version this server speaks.
+  Request old_version = MakeUpgrade("GET", "/ws", true);
+  old_version.headers["sec-websocket-version"] = "8";
+  EXPECT_FALSE(IsWebSocketUpgrade(old_version));
+  Request no_version = MakeUpgrade("GET", "/ws", true);
+  no_version.headers.erase("sec-websocket-version");
+  EXPECT_FALSE(IsWebSocketUpgrade(no_version));
 
   // Header values are case-insensitive for the upgrade token.
   Request mixed_case = MakeUpgrade("GET", "/ws", true);

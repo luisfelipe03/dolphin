@@ -51,6 +51,7 @@ constexpr auto WRITE_TIMEOUT = 1000ms;
 constexpr int POLL_INTERVAL_MS = 20;
 constexpr int ACCEPT_POLL_MS = 50;
 constexpr size_t MAX_CONNECTIONS = 16;
+constexpr size_t MAX_UNDECODED_BYTES = 4096;
 
 std::string MbedtlsError(int code)
 {
@@ -458,7 +459,12 @@ void Server::AcceptLoop()
     mbedtls_net_context client;
     mbedtls_net_init(&client);
     if (mbedtls_net_accept(&m_tls->listen, &client, nullptr, 0, nullptr) != 0)
+    {
+      // A persistent failure (e.g. out of file descriptors) leaves the socket readable; do not
+      // spin on it.
+      std::this_thread::sleep_for(std::chrono::milliseconds(ACCEPT_POLL_MS));
       continue;
+    }
 
     sockaddr_storage peer{};
     socklen_t peer_size = sizeof(peer);
@@ -587,7 +593,11 @@ void Server::RunConnection(Connection* connection)
     }
     const std::string accept = WebSocket::ComputeAcceptKey(http.headers.at("sec-websocket-key"));
     if (connection->WriteAll(Http::BuildUpgradeResponse(accept)))
-      RunWebSocket(connection, deadline);
+    {
+      // Bytes that arrived right behind the request already belong to the WebSocket stream.
+      const std::string_view rest = std::string_view(buffer).substr(request.consumed);
+      RunWebSocket(connection, deadline, std::vector<u8>(rest.begin(), rest.end()));
+    }
     LeaveSlot(connection);
     return finish();
   }
@@ -605,10 +615,10 @@ void Server::RunConnection(Connection* connection)
   finish();
 }
 
-void Server::RunWebSocket(Connection* connection, Clock::time_point hello_deadline)
+void Server::RunWebSocket(Connection* connection, Clock::time_point hello_deadline,
+                          std::vector<u8> buffer)
 {
   const int fd = connection->net.fd;
-  std::vector<u8> buffer;
   auto last_received = Clock::now();
   bool joined = false;
 
@@ -641,6 +651,9 @@ void Server::RunWebSocket(Connection* connection, Clock::time_point hello_deadli
       {
         buffer.insert(buffer.end(), chunk.begin(), chunk.begin() + ret);
         last_received = Clock::now();
+        // Decode what we have before reading more, so a flood cannot grow the buffer forever.
+        if (buffer.size() >= MAX_UNDECODED_BYTES)
+          break;
         continue;
       }
       closed = ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE;
@@ -692,6 +705,9 @@ void Server::RunWebSocket(Connection* connection, Clock::time_point hello_deadli
               }
               joined = true;
               keep_going = connection->SendMessage(BuildSlot(static_cast<u8>(connection->slot)));
+              // The game may already be rumbling this slot (e.g. the phone dropped mid-rumble).
+              if (keep_going && m_slots[connection->slot]->GetRumble())
+                keep_going = connection->SendMessage(BuildRumble(true));
             }
             else if constexpr (std::is_same_v<T, InputFrame>)
             {

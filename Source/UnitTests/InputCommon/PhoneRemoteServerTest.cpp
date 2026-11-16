@@ -86,6 +86,19 @@ std::vector<u8> InputBytes(u16 buttons, float accel_left)
   return out;
 }
 
+// A masked client-to-server binary frame, as raw bytes.
+std::string MaskedBinaryFrame(const std::vector<u8>& payload)
+{
+  const std::array<u8, 4> mask{0x12, 0x34, 0x56, 0x78};
+  std::string frame;
+  frame.push_back(static_cast<char>(0x82));
+  frame.push_back(static_cast<char>(0x80 | payload.size()));
+  frame.append(reinterpret_cast<const char*>(mask.data()), mask.size());
+  for (size_t i = 0; i < payload.size(); ++i)
+    frame.push_back(static_cast<char>(payload[i] ^ mask[i % 4]));
+  return frame;
+}
+
 struct HttpResponse
 {
   int status = 0;
@@ -181,13 +194,18 @@ public:
     return ParseResponse(m_buffer);
   }
 
-  int Upgrade(std::string_view origin, std::string_view token = PAIRING_TOKEN)
+  // `extra` is sent in the same write as the request, before the server has answered.
+  int Upgrade(std::string_view origin, std::string_view token = PAIRING_TOKEN,
+              std::string_view extra = {})
   {
-    SendRaw(fmt::format("GET /ws?t={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {}\r\n"
-                        "Upgrade: websocket\r\nConnection: Upgrade\r\n"
-                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
-                        "Sec-WebSocket-Version: 13\r\n\r\n",
-                        token, m_port, origin));
+    std::string request =
+        fmt::format("GET /ws?t={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {}\r\n"
+                    "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    "Sec-WebSocket-Version: 13\r\n\r\n",
+                    token, m_port, origin);
+    request += extra;
+    SendRaw(request);
     size_t end;
     while ((end = m_buffer.find("\r\n\r\n")) == std::string::npos)
     {
@@ -494,6 +512,42 @@ TEST_F(PhoneRemoteServer, HelloAssignsSlotZero)
   EXPECT_EQ(reply, BuildSlot(0));
   EXPECT_EQ(StateOf(0), SlotState::Connected);
   EXPECT_TRUE(HasEvent(0, SlotState::Connected));
+}
+
+// A client may send its first frame without waiting for the 101 response.
+TEST_F(PhoneRemoteServer, FrameSentWithTheUpgradeRequestIsProcessed)
+{
+  TestClient client(m_port);
+  ASSERT_TRUE(client.ok());
+  ASSERT_EQ(client.Upgrade(client.OwnOrigin(), PAIRING_TOKEN, MaskedBinaryFrame(HelloBytes('a'))),
+            101);
+  EXPECT_EQ(client.ReadBinary(), BuildSlot(0));
+}
+
+// An upgraded socket that never says Hello is closed at the handshake deadline.
+TEST_F(PhoneRemoteServer, SilentAfterUpgradeIsDroppedAtDeadline)
+{
+  TestClient client(m_port);
+  ASSERT_TRUE(client.ok());
+  ASSERT_TRUE(client.UpgradeToWebSocket());
+  client.SetReadTimeout(8000);
+
+  const auto start = Clock::now();
+  EXPECT_TRUE(client.IsClosedByServer());
+  const auto elapsed = Clock::now() - start;
+  EXPECT_GE(elapsed, 4000ms);
+  EXPECT_LE(elapsed, 7000ms);
+  EXPECT_EQ(StateOf(0), SlotState::Free);
+}
+
+// A phone that joins while the game is rumbling is told so.
+TEST_F(PhoneRemoteServer, RumbleStateIsSentOnJoin)
+{
+  m_slots[0]->SetRumble(true);
+  std::vector<u8> reply;
+  auto client = Join('a', &reply);
+  EXPECT_EQ(reply, BuildSlot(0));
+  EXPECT_EQ(client->ReadBinary(), BuildRumble(true));
 }
 
 TEST_F(PhoneRemoteServer, InputReachesSlotIO)

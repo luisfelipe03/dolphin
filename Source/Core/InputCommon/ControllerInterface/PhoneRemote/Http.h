@@ -55,7 +55,7 @@ std::optional<StaticFile> ResolveStaticFile(std::string_view path);
 // Value of `name` in "a=1&b=2" style query text, without URL decoding.
 std::optional<std::string> GetQueryParameter(std::string_view query, std::string_view name);
 
-// GET /ws with "Upgrade: websocket" and a Sec-WebSocket-Key.
+// GET /ws with "Upgrade: websocket", Sec-WebSocket-Version 13 and a Sec-WebSocket-Key.
 bool IsWebSocketUpgrade(const Request& request);
 
 // True when the Origin header is exactly "https://" + the Host header, i.e. the request comes

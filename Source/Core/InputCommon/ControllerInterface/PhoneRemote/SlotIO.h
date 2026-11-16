@@ -43,6 +43,12 @@ public:
       m_rumble_sink(on);
   }
 
+  bool GetRumble() const
+  {
+    std::lock_guard lock(m_rumble_mutex);
+    return m_rumble;
+  }
+
   // Installed and removed by the server. The sink is never called after this returns with nullptr.
   void SetRumbleSink(std::function<void(bool)> sink)
   {
@@ -54,7 +60,7 @@ private:
   mutable std::mutex m_frame_mutex;
   InputFrame m_frame;
 
-  std::mutex m_rumble_mutex;
+  mutable std::mutex m_rumble_mutex;
   bool m_rumble = false;
   std::function<void(bool)> m_rumble_sink;
 };

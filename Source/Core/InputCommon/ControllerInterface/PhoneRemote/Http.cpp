@@ -155,6 +155,10 @@ bool IsWebSocketUpgrade(const Request& request)
       !Common::CaseInsensitiveEquals(upgrade->second, "websocket"))
     return false;
 
+  const auto version = request.headers.find("sec-websocket-version");
+  if (version == request.headers.end() || version->second != "13")
+    return false;
+
   const auto key = request.headers.find("sec-websocket-key");
   return key != request.headers.end() && !key->second.empty();
 }
