@@ -36,13 +36,16 @@ void PutF32(std::vector<u8>* out, float value)
   PutU32(out, bits);
 }
 
-std::vector<u8> MakeInput(u16 buttons, const std::array<float, 6>& values, float travel = 0)
+std::vector<u8> MakeInput(u16 buttons, const std::array<float, 6>& values, float travel = 0,
+                          s8 stick_x = 0, s8 stick_y = 0)
 {
   std::vector<u8> out{0x02, 0x00};
   PutU16(&out, buttons);
   for (float v : values)
     PutF32(&out, v);
   PutF32(&out, travel);
+  out.push_back(static_cast<u8>(stick_x));
+  out.push_back(static_cast<u8>(stick_y));
   return out;
 }
 
@@ -77,7 +80,7 @@ TEST(PhoneRemoteProtocol, ParsesInput)
 {
   const auto payload =
       MakeInput(Button::A | Button::Recenter, {1.5f, -2.0f, 3.0f, 0.25f, -0.5f, 0.75f});
-  ASSERT_EQ(payload.size(), 32u);
+  ASSERT_EQ(payload.size(), 34u);
 
   const InputFrame frame = ParseInputOrFail(payload);
   EXPECT_EQ(frame.buttons, 0x0801);
@@ -193,10 +196,29 @@ TEST(PhoneRemoteProtocol, InputClampsRange)
   EXPECT_EQ(low.gyro_roll_left, -MAX_GYRO);
 }
 
-TEST(PhoneRemoteProtocol, InputMasksUnknownButtonBits)
+// The last two bytes are the Nunchuk's stick, signed: right and up are positive.
+TEST(PhoneRemoteProtocol, InputCarriesNunchukStick)
 {
-  const InputFrame frame = ParseInputOrFail(MakeInput(0xFFFF, {0, 0, 0, 0, 0, 0}));
-  EXPECT_EQ(frame.buttons, 0x0FFF);
+  const InputFrame frame = ParseInputOrFail(MakeInput(0, {0, 0, 0, 0, 0, 0}, 0, 127, -127));
+  EXPECT_EQ(frame.stick_x, 1.0f);
+  EXPECT_EQ(frame.stick_y, -1.0f);
+
+  const InputFrame half = ParseInputOrFail(MakeInput(0, {0, 0, 0, 0, 0, 0}, 0, 64, 0));
+  EXPECT_NEAR(half.stick_x, 0.504f, 0.001f);
+  EXPECT_EQ(half.stick_y, 0.0f);
+
+  // -128 has no positive counterpart: it is full deflection, not more.
+  EXPECT_EQ(ParseInputOrFail(MakeInput(0, {0, 0, 0, 0, 0, 0}, 0, -128, 0)).stick_x, -1.0f);
+  EXPECT_EQ(InputFrame{}.stick_x, 0.0f);
+}
+
+// All sixteen bits are buttons now: the Wii Remote's, Recenter and the Nunchuk's.
+TEST(PhoneRemoteProtocol, InputKeepsNunchukButtonBits)
+{
+  const InputFrame frame = ParseInputOrFail(MakeInput(
+      Button::NunchukC | Button::NunchukZ | Button::NunchukShake | Button::NunchukAttached,
+      {0, 0, 0, 0, 0, 0}));
+  EXPECT_EQ(frame.buttons, 0xF000);
 }
 
 TEST(PhoneRemoteProtocol, BuildsServerMessages)

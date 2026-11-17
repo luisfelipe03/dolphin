@@ -32,8 +32,14 @@ enum Button : u16
   Left = 1 << 9,
   Right = 1 << 10,
   Recenter = 1 << 11,
+  // The page's Nunchuk layout.
+  NunchukC = 1 << 12,
+  NunchukZ = 1 << 13,
+  NunchukShake = 1 << 14,
+  // Set for as long as the Nunchuk layout is on screen: the Nunchuk is plugged in.
+  NunchukAttached = 1 << 15,
 };
-constexpr u16 ALL_BUTTONS = 0x0FFF;
+constexpr u16 ALL_BUTTONS = 0xFFFF;
 
 // Phone lying still, screen up.
 constexpr float NEUTRAL_ACCEL_UP = 9.80665f;
@@ -58,6 +64,9 @@ struct InputFrame
   // Metres the phone moved along its length since it was last at rest, estimated by the page
   // from the accelerometer. Positive = forward (towards the screen), negative = pulled back.
   float travel_forward = 0;
+  // Nunchuk stick, -1 to 1. Positive = right / up.
+  float stick_x = 0;
+  float stick_y = 0;
   // Seconds this motion sample covers. 0 for frames that only report a button change, which
   // repeat the previous motion values and must not be counted as new motion.
   float dt = 0;

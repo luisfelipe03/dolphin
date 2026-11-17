@@ -286,3 +286,22 @@ O painel ⚙ ganhou dois ajustes, salvos no aparelho, em passos de 10 %:
   Remote está mapeado para o celular e fora do netplay; não é gravado na configuração.
 - **Sensibilidade do puxão (50 %–200 %).** Escala, na própria página, o deslocamento
   frente/trás enviado.
+
+## Adendo: Nunchuk
+
+Terceiro layout da página (o botão de modo passa por Vertical → Horizontal → Nunchuk). O
+celular é segurado deitado com as duas mãos, topo para a esquerda:
+
+- **Esquerda:** a área inteira é a alavanca (o centro é onde o polegar encosta; deflexão
+  total a ~1/3 da área), com C e Z acima.
+- **Meio:** −, Home, +, direcional, 1, 2, "Sacudir" (sacode o Nunchuk) e "Mira" (recentrar).
+- **Direita:** B e A empilhados.
+
+Enquanto esse layout está na tela, cada quadro de entrada (agora 34 bytes: + alavanca X/Y em
+s8) leva o bit `NunchukAttached`; o dispositivo expõe `Attached Extension` (0/1) e o perfil
+usa `Extension = \`Attached Extension\``, então o Nunchuk só fica plugado nesse layout — jogos
+como Mario Kart mudam de esquema quando há Nunchuk. Nesse modo os eixos de movimento são
+outros (cima = borda direita do celular, esquerda = topo, frente = costas do aparelho), para
+o ponteiro e os gestos continuarem valendo com o celular nas duas mãos. O Nunchuk emulado não
+tem sensor de movimento próprio: jogos que pedem balançar as duas mãos separadas não
+funcionam; "Sacudir" cobre os que só pedem sacudida.

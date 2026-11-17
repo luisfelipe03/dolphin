@@ -44,6 +44,14 @@ const std::vector<std::string> INPUT_NAMES{
     "Gyro Yaw Right",
     "Push",
     "Pull",
+    "Attached Extension",
+    "Nunchuk C",
+    "Nunchuk Z",
+    "Nunchuk Shake",
+    "Nunchuk X+",
+    "Nunchuk X-",
+    "Nunchuk Y+",
+    "Nunchuk Y-",
 };
 
 constexpr double SAMPLE_DT = 0.016;
@@ -129,6 +137,39 @@ TEST(PhoneRemotePointer, SensitivityScalesTheCameraAndTheYawRange)
   EXPECT_NEAR(GetPointerTuning(0, 42, 31.5, 25).fov_x,
               GetPointerTuning(MIN_POINTER_SENSITIVITY, 42, 31.5, 25).fov_x, 1e-9);
   EXPECT_LT(GetPointerTuning(MIN_POINTER_SENSITIVITY, 42, 31.5, 25).fov_x, 180);
+}
+
+// In the page's Nunchuk layout the phone reports a Nunchuk as plugged in (extension number 1, the
+// value the emulated Wii Remote's extension setting takes), its buttons and its stick.
+TEST(PhoneRemoteDevice, NunchukLayoutAttachesANunchuk)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  InputFrame frame;
+  io->SetFrame(frame);
+  device.UpdateInput();
+  EXPECT_EQ(State(device, "Attached Extension"), 0.0);
+
+  frame.buttons = Button::NunchukAttached | Button::NunchukZ;
+  frame.stick_x = -0.5f;
+  frame.stick_y = 1.0f;
+  io->SetFrame(frame);
+  device.UpdateInput();
+  EXPECT_EQ(State(device, "Attached Extension"), 1.0);
+  EXPECT_EQ(State(device, "Nunchuk Z"), 1.0);
+  EXPECT_EQ(State(device, "Nunchuk C"), 0.0);
+  EXPECT_EQ(State(device, "Nunchuk Shake"), 0.0);
+  EXPECT_EQ(State(device, "Nunchuk X-"), 0.5);
+  EXPECT_EQ(State(device, "Nunchuk X+"), 0.0);
+  EXPECT_EQ(State(device, "Nunchuk Y+"), 1.0);
+  EXPECT_EQ(State(device, "Nunchuk Y-"), 0.0);
+
+  // A phone that left unplugs it.
+  io->SetNeutral();
+  device.UpdateInput();
+  EXPECT_EQ(State(device, "Attached Extension"), 0.0);
+  EXPECT_EQ(State(device, "Nunchuk Y+"), 0.0);
 }
 
 TEST(PhoneRemoteDevice, ExposesAllControls)

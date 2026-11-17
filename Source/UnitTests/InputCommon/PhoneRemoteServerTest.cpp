@@ -84,6 +84,9 @@ std::vector<u8> InputBytes(u16 buttons, float accel_left)
     for (int i = 0; i < 4; ++i)
       out.push_back(static_cast<u8>(bits >> (8 * i)));
   }
+  // Nunchuk stick at rest.
+  out.push_back(0);
+  out.push_back(0);
   return out;
 }
 

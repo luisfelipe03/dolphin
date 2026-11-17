@@ -5,7 +5,11 @@
 const BUTTONS = {
   A: 1 << 0, B: 1 << 1, One: 1 << 2, Two: 1 << 3, Minus: 1 << 4, Plus: 1 << 5, Home: 1 << 6,
   Up: 1 << 7, Down: 1 << 8, Left: 1 << 9, Right: 1 << 10, Recenter: 1 << 11,
+  // Nunchuk layout.
+  C: 1 << 12, Z: 1 << 13, NunchukShake: 1 << 14,
 };
+// Set in every input message while the Nunchuk layout is on screen: the Nunchuk is plugged in.
+const NUNCHUK_ATTACHED = 1 << 15;
 const MSG = { HELLO: 0x01, INPUT: 0x02, PING: 0x03, RTT: 0x04, SETTINGS: 0x05 };
 const SERVER = { SLOT: 0x81, FULL: 0x82, RUMBLE: 0x83, PONG: 0x84, REPLACED: 0x85, RELEASED: 0x86,
   SPEAKER: 0x87 };
@@ -60,6 +64,9 @@ const state = {
   buttons: 0,
   // pointerId -> mask of the button(s) under that finger.
   pointers: new Map(),
+  // Nunchuk stick: -1..1, right and up positive, and the finger that is on it.
+  stick: { x: 0, y: 0 },
+  stickPointer: null,
   motion: { up: GRAVITY, left: 0, forward: 0, pitchUp: 0, rollLeft: 0, yawLeft: 0 },
   travel: { bias: 0, speed: 0, x: 0 },
   motionSeen: false,
@@ -85,11 +92,21 @@ const state = {
 // portrait page, which is why the iPhone's rotation lock should be on.
 const MODE_VERTICAL = "vertical";
 const MODE_HORIZONTAL = "horizontal";
+const MODE_NUNCHUK = "nunchuk";
+const MODES = [MODE_VERTICAL, MODE_HORIZONTAL, MODE_NUNCHUK];
+const MODE_LABELS = { vertical: "Vertical", horizontal: "Horizontal", nunchuk: "Nunchuk" };
+// The stick is fully deflected this far from where the thumb landed, as a fraction of its area.
+const STICK_RADIUS_FRACTION = 0.32;
+
+// The layout the mode button switches to next.
+function nextMode(mode) {
+  return MODES[(MODES.indexOf(mode) + 1) % MODES.length];
+}
 
 function loadMode() {
   try {
-    return localStorage.getItem("phoneRemoteMode") === MODE_HORIZONTAL ? MODE_HORIZONTAL :
-                                                                         MODE_VERTICAL;
+    const saved = localStorage.getItem("phoneRemoteMode");
+    return MODES.includes(saved) ? saved : MODE_VERTICAL;
   } catch (e) {
     return MODE_VERTICAL;
   }
@@ -106,17 +123,20 @@ function setMode(mode) {
 }
 
 function updateLayout() {
-  const horizontal = state.mode === MODE_HORIZONTAL;
+  const sideways = state.mode !== MODE_VERTICAL;
   const pageIsPortrait = window.innerHeight >= window.innerWidth;
-  document.body.classList.toggle("horizontal", horizontal);
-  // Rotate the horizontal layout ourselves when the page itself stays portrait.
-  document.body.classList.toggle("rotated", horizontal && pageIsPortrait);
+  document.body.classList.toggle("horizontal", state.mode === MODE_HORIZONTAL);
+  document.body.classList.toggle("nunchuk", state.mode === MODE_NUNCHUK);
+  // Rotate the sideways layouts ourselves when the page itself stays portrait.
+  document.body.classList.toggle("rotated", sideways && pageIsPortrait);
   document.documentElement.style.setProperty("--page-w", `${window.innerWidth}px`);
   document.documentElement.style.setProperty("--page-h", `${window.innerHeight}px`);
-  $("mode").textContent = horizontal ? "⇄ Vertical" : "⇄ Horizontal";
+  $("mode").textContent = "⇄ " + MODE_LABELS[nextMode(state.mode)];
   // If Safari rotated the page, the rotation lock is off and the layout would follow the tilt.
   $("rotation-hint").hidden = pageIsPortrait;
   releaseAllButtons();
+  // The other layouts unplug the Nunchuk; tell Dolphin now rather than at the next sample.
+  sendInput();
 }
 
 // ---------- Identity and pairing ----------
@@ -157,16 +177,19 @@ function buildHello() {
 // `sampleMs` is how long the motion values cover. Zero for a frame that only reports a button
 // change: it repeats the last motion values, which Dolphin must not count as new motion.
 function buildInput(sampleMs) {
-  const view = new DataView(new ArrayBuffer(32));
+  const view = new DataView(new ArrayBuffer(34));
+  const nunchuk = state.mode === MODE_NUNCHUK;
   const m = state.motion;
   view.setUint8(0, MSG.INPUT);
   view.setUint8(1, Math.max(0, Math.min(255, Math.round(sampleMs / DT_UNIT_MS))));
-  view.setUint16(2, state.buttons, true);
+  view.setUint16(2, state.buttons | (nunchuk ? NUNCHUK_ATTACHED : 0), true);
   [m.up, m.left, m.forward, m.pitchUp, m.rollLeft, m.yawLeft].forEach((v, i) =>
     view.setFloat32(4 + 4 * i, Number.isFinite(v) ? v : 0, true)
   );
   // Pull sensitivity: how much hand movement counts as a full pull or push.
   view.setFloat32(28, state.travel.x * state.settings.pull / 100, true);
+  view.setInt8(32, nunchuk ? Math.round(state.stick.x * 127) : 0);
+  view.setInt8(33, nunchuk ? Math.round(state.stick.y * 127) : 0);
   return view.buffer;
 }
 
@@ -661,8 +684,40 @@ function updateButtons() {
   sendInput();
 }
 
+// Where the stick is for a thumb that moved (dx, dy) screen pixels from where it landed. In
+// the rotated layout the controller is drawn turned 90° clockwise inside a portrait page, so
+// the player's right is down the page and the player's up is towards the page's right.
+function stickVector(dx, dy, radius, rotated) {
+  if (!(radius > 0))
+    return { x: 0, y: 0 };
+  let x = (rotated ? dy : dx) / radius;
+  let y = (rotated ? dx : -dy) / radius;
+  const length = Math.hypot(x, y);
+  if (length > 1) {
+    x /= length;
+    y /= length;
+  }
+  return { x, y };
+}
+
+function setStick(x, y) {
+  state.stick = { x, y };
+  // The knob is drawn in the layout's own (unrotated) coordinates.
+  const knob = $("knob");
+  knob.style.setProperty("--stick-x", x.toFixed(3));
+  knob.style.setProperty("--stick-y", y.toFixed(3));
+  sendInput();
+}
+
+function releaseStick() {
+  state.stickPointer = null;
+  if (state.stick.x !== 0 || state.stick.y !== 0)
+    setStick(0, 0);
+}
+
 function releaseAllButtons() {
   state.pointers.clear();
+  releaseStick();
   updateButtons();
 }
 
@@ -672,6 +727,21 @@ function setupButtons() {
   // Fingers are tracked on the whole pad rather than per button, so a thumb can slide from A
   // onto A+B or B without lifting, and each finger presses whatever is under it right now.
   pad.addEventListener("pointerdown", (e) => {
+    // The stick takes the first finger that lands on its area; the stick's centre is wherever
+    // that finger landed, so the thumb does not have to find a spot.
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const stick = under ? under.closest("#stick") : null;
+    if (stick && state.stickPointer === null) {
+      e.preventDefault();
+      const box = stick.getBoundingClientRect();
+      state.stickPointer = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        radius: Math.min(box.width, box.height) * STICK_RADIUS_FRACTION,
+      };
+      return;
+    }
     const button = buttonAt(e.clientX, e.clientY);
     if (!button)
       return;
@@ -680,6 +750,13 @@ function setupButtons() {
     updateButtons();
   });
   pad.addEventListener("pointermove", (e) => {
+    const held = state.stickPointer;
+    if (held && held.id === e.pointerId) {
+      const v = stickVector(e.clientX - held.x, e.clientY - held.y, held.radius,
+                            document.body.classList.contains("rotated"));
+      setStick(v.x, v.y);
+      return;
+    }
     if (!state.pointers.has(e.pointerId))
       return;
     // Over a gap between buttons the finger keeps what it was pressing.
@@ -693,6 +770,10 @@ function setupButtons() {
     }
   });
   const release = (e) => {
+    if (state.stickPointer && state.stickPointer.id === e.pointerId) {
+      releaseStick();
+      return;
+    }
     if (state.pointers.delete(e.pointerId))
       updateButtons();
   };
@@ -714,7 +795,7 @@ function setupButtons() {
     document.addEventListener(name, (e) => e.preventDefault(), { passive: false }));
 
   $("mode").addEventListener("click", () => {
-    setMode(state.mode === MODE_HORIZONTAL ? MODE_VERTICAL : MODE_HORIZONTAL);
+    setMode(nextMode(state.mode));
   });
   window.addEventListener("resize", updateLayout);
   window.addEventListener("orientationchange", updateLayout);
@@ -730,7 +811,11 @@ function setupButtons() {
 // Safari on iOS differs from the spec (which Chrome on Android follows) in two ways:
 //  - accelerationIncludingGravity has the opposite sign;
 //  - rotationRate reports alpha/beta/gamma as rotation about x/y/z, instead of z/x/y.
-function toWiimoteMotion(event, ios) {
+// `twoHanded` is the Nunchuk layout: the phone is held like a gamepad, top edge to the left,
+// screen facing the player and its back towards the TV. The Wii Remote it stands for still
+// points at the TV, so its axes are different ones of the phone: up is the phone's right edge
+// (x), left is the phone's top (y) and forward is out of the phone's back (-z).
+function toWiimoteMotion(event, ios, twoHanded = false) {
   const g = event.accelerationIncludingGravity;
   const r = event.rotationRate;
   if (!g || g.x === null || !r || r.alpha === null)
@@ -741,6 +826,16 @@ function toWiimoteMotion(event, ios) {
   const rx = (ios ? r.alpha : r.beta) * rad;
   const ry = (ios ? r.beta : r.gamma) * rad;
   const rz = (ios ? r.gamma : r.alpha) * rad;
+  if (twoHanded) {
+    return {
+      up: s * g.x,
+      left: s * g.y,
+      forward: -s * g.z,
+      pitchUp: -ry,
+      rollLeft: rz,
+      yawLeft: rx,
+    };
+  }
   return {
     up: s * g.z,
     left: -s * g.x,
@@ -751,8 +846,6 @@ function toWiimoteMotion(event, ios) {
   };
 }
 
-// How long this sample covers, from the events' own timestamps, so that the rotation Dolphin
-// adds up matches real time however unevenly the events are delivered.
 function sampleDuration(event) {
   const last = state.lastMotionTime;
   state.lastMotionTime = event.timeStamp;
@@ -768,11 +861,12 @@ function sampleDuration(event) {
 // Acceleration along the phone's length with gravity already removed by the system, in the
 // same convention as toWiimoteMotion (positive = towards the top of the phone). Null when the
 // phone does not provide it.
-function linearForward(event, ios) {
+function linearForward(event, ios, twoHanded = false) {
   const a = event.acceleration;
   if (!a || a.y === null || a.y === undefined)
     return null;
-  return (ios ? -1 : 1) * a.y;
+  const s = ios ? -1 : 1;
+  return twoHanded ? -s * a.z : s * a.y;
 }
 
 function newTravel() {
@@ -799,11 +893,12 @@ function updateTravel(st, accel, dt) {
 }
 
 function onMotion(event) {
-  const motion = toWiimoteMotion(event, isIOS());
+  const twoHanded = state.mode === MODE_NUNCHUK;
+  const motion = toWiimoteMotion(event, isIOS(), twoHanded);
   if (!motion)
     return;
   const sampleMs = sampleDuration(event);
-  const forward = linearForward(event, isIOS());
+  const forward = linearForward(event, isIOS(), twoHanded);
   if (forward !== null)
     updateTravel(state.travel, forward, (sampleMs || DEFAULT_SAMPLE_MS) / 1000);
   if (!state.motionSeen) {

@@ -53,7 +53,7 @@ constexpr int QR_BORDER_MODULES = 4;
 constexpr int QR_MIN_SIZE_PX = 280;
 constexpr const char* PROFILE_FILE = "Phone Remote.ini";
 // Bump when the bundled profile changes, so Wii Remotes mapped with an older one get the new one.
-constexpr int PROFILE_VERSION = 3;
+constexpr int PROFILE_VERSION = 4;
 
 QImage RenderQrCode(const std::string& text)
 {

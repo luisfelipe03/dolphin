@@ -206,8 +206,77 @@ body {
   display: none;
 }
 
-body.horizontal .layout.portrait {
+.layout.nunchuk {
   display: none;
+}
+
+body.horizontal .layout.portrait,
+body.nunchuk .layout.portrait {
+  display: none;
+}
+
+body.nunchuk .layout.nunchuk {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 0.8fr;
+  align-items: center;
+  gap: 16px;
+  container-type: size;
+}
+
+/* A and B stacked at the right edge, both under the right thumb. */
+.layout.nunchuk .face {
+  flex-direction: column;
+  gap: 14px;
+}
+
+.layout.nunchuk .btn.round {
+  width: min(44cqh, 22cqw);
+}
+
+/* The Nunchuk's side: C and Z over the stick's area. */
+.nside {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.nside .row {
+  display: flex;
+  gap: 8px;
+}
+
+.nside .row .btn {
+  flex: 1;
+  height: 52px;
+  border-radius: 12px;
+  font-size: 20px;
+}
+
+/* The whole area is the stick: its centre is wherever the thumb lands. */
+.stick {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 76px;
+  height: 76px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-pressed);
+  pointer-events: none;
+  transform: translate(calc(-50% + var(--stick-x, 0) * 34px),
+                       calc(-50% - var(--stick-y, 0) * 34px));
 }
 
 body.horizontal .layout.landscape {

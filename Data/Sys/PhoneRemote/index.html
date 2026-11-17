@@ -80,6 +80,45 @@
       </div>
     </div>
 
+    <!-- Nunchuk mode: the phone held like a gamepad, top edge to the left. The left thumb has the
+         Nunchuk (stick, C, Z); the right thumb has the Wii Remote's A and B. -->
+    <div class="layout nunchuk">
+      <div class="nside">
+        <div class="row">
+          <div class="btn" data-button="C">C</div>
+          <div class="btn" data-button="Z">Z</div>
+        </div>
+        <div id="stick" class="stick" aria-label="Alavanca do Nunchuk">
+          <div id="knob" class="knob"></div>
+        </div>
+      </div>
+      <div class="middle">
+        <div class="row">
+          <div class="btn small" data-button="Minus">−</div>
+          <div class="btn small" data-button="Home">Home</div>
+          <div class="btn small" data-button="Plus">+</div>
+        </div>
+        <div class="row">
+          <div class="btn small" data-button="Left">◀</div>
+          <div class="btn small" data-button="Up">▲</div>
+          <div class="btn small" data-button="Down">▼</div>
+          <div class="btn small" data-button="Right">▶</div>
+        </div>
+        <div class="row">
+          <div class="btn small" data-button="One">1</div>
+          <div class="btn small" data-button="Two">2</div>
+        </div>
+        <div class="row">
+          <div class="btn small" data-button="NunchukShake">Sacudir</div>
+          <div class="btn small" data-button="Recenter">Mira</div>
+        </div>
+      </div>
+      <div class="face">
+        <div class="btn round" data-button="B">B</div>
+        <div class="btn round a" data-button="A">A</div>
+      </div>
+    </div>
+
     <div id="settings-panel" class="overlay" hidden>
       <div class="panel">
         <h2>Ajustes</h2>

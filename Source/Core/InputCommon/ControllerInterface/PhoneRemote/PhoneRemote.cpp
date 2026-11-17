@@ -86,6 +86,27 @@ private:
   const ControlState m_sign;
 };
 
+// One direction of the Nunchuk stick as a 0..1 input.
+class StickInput final : public Core::Device::Input
+{
+public:
+  StickInput(const char* name, const Device& device, float InputFrame::* value, ControlState sign)
+      : m_name(name), m_device(device), m_value(value), m_sign(sign)
+  {
+  }
+  std::string GetName() const override { return m_name; }
+  ControlState GetState() const override
+  {
+    return std::clamp(m_sign * (m_device.GetState().*m_value), 0.0, 1.0);
+  }
+
+private:
+  const char* const m_name;
+  const Device& m_device;
+  float InputFrame::* const m_value;
+  const ControlState m_sign;
+};
+
 class MotorOutput final : public Core::Device::Output
 {
 public:
@@ -287,6 +308,17 @@ Device::Device(int slot, std::shared_ptr<SlotIO> io) : m_slot(slot), m_io(std::m
 
   AddInput(new TravelInput("Push", *this, 1));
   AddInput(new TravelInput("Pull", *this, -1));
+
+  // Reads 1 with the Nunchuk layout on screen: the number of the Nunchuk among the emulated
+  // Wii Remote's extensions, so a profile can map its extension setting straight to this.
+  AddInput(new ButtonInput("Attached Extension", *this, NunchukAttached));
+  AddInput(new ButtonInput("Nunchuk C", *this, NunchukC));
+  AddInput(new ButtonInput("Nunchuk Z", *this, NunchukZ));
+  AddInput(new ButtonInput("Nunchuk Shake", *this, NunchukShake));
+  AddInput(new StickInput("Nunchuk X+", *this, &InputFrame::stick_x, 1));
+  AddInput(new StickInput("Nunchuk X-", *this, &InputFrame::stick_x, -1));
+  AddInput(new StickInput("Nunchuk Y+", *this, &InputFrame::stick_y, 1));
+  AddInput(new StickInput("Nunchuk Y-", *this, &InputFrame::stick_y, -1));
 
   AddOutput(new MotorOutput(*m_io));
 }
