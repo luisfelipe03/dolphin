@@ -168,7 +168,12 @@ public:
     if (m_server && m_server->GetPort() == port)
       return true;
     StopServerLocked();
+    return StartServerLocked(port, error, {});
+  }
 
+  // `token` empty: use the stored pairing code (or make one).
+  bool StartServerLocked(u16 port, std::string* error, std::string token)
+  {
     const auto certificate =
         LoadOrCreateCertificate(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP);
     if (!certificate)
@@ -183,8 +188,10 @@ public:
     config.certificate = *certificate;
     // Kept across restarts when possible; a fresh one otherwise.
     config.pairing_token =
-        LoadOrCreatePairingToken(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP)
-            .value_or(GeneratePairingToken());
+        !token.empty() ?
+            std::move(token) :
+            LoadOrCreatePairingToken(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP)
+                .value_or(GeneratePairingToken());
     const std::string pairing_token = config.pairing_token;
 
     auto server =
@@ -198,19 +205,29 @@ public:
     return true;
   }
 
-  void RenewPairingCode()
+  // Returns whether the new code could be stored. Either way the old one stops working: the
+  // server never goes back to it.
+  bool RenewPairingCode()
   {
-    u16 port = 0;
+    std::lock_guard lock(m_server_mutex);
+    const u16 port = m_server ? m_server->GetPort() : 0;
+    StopServerLocked();
+
+    const std::string dir = File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP;
+    std::optional<std::string> token = RenewPairingToken(dir);
+    const bool stored = token.has_value();
+    if (!stored)
     {
-      std::lock_guard lock(m_server_mutex);
-      if (m_server)
-        port = m_server->GetPort();
-      StopServerLocked();
-      RenewPairingToken(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP);
+      // Could not write the new code. Remove the old one so it is not loaded again, and carry
+      // on with a code that lives only in memory.
+      File::Delete(dir + "pairing_token");
+      token = GeneratePairingToken();
     }
+
     std::string error;
     if (port != 0)
-      StartServer(port, &error);
+      StartServerLocked(port, &error, std::move(*token));
+    return stored;
   }
 
   void StopServer()
@@ -501,11 +518,10 @@ Status GetStatus()
   return s_backend ? s_backend->GetServerStatus() : Status{};
 }
 
-void RenewPairingCode()
+bool RenewPairingCode()
 {
   std::lock_guard lock(s_backend_mutex);
-  if (s_backend)
-    s_backend->RenewPairingCode();
+  return s_backend && s_backend->RenewPairingCode();
 }
 
 void ReleaseSlot(int slot)
