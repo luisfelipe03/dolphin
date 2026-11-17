@@ -251,4 +251,12 @@ std::optional<std::string> LoadOrCreatePairingToken(const std::string& dir)
     return std::nullopt;
   return token;
 }
+
+std::optional<std::string> RenewPairingToken(const std::string& dir)
+{
+  std::string token = GeneratePairingToken();
+  if (!File::CreateFullPath(dir) || !WritePrivateFile(dir + "pairing_token", token))
+    return std::nullopt;
+  return token;
+}
 }  // namespace ciface::PhoneRemote

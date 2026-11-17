@@ -198,6 +198,21 @@ public:
     return true;
   }
 
+  void RenewPairingCode()
+  {
+    u16 port = 0;
+    {
+      std::lock_guard lock(m_server_mutex);
+      if (m_server)
+        port = m_server->GetPort();
+      StopServerLocked();
+      RenewPairingToken(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP);
+    }
+    std::string error;
+    if (port != 0)
+      StartServer(port, &error);
+  }
+
   void StopServer()
   {
     std::lock_guard lock(m_server_mutex);
@@ -484,6 +499,13 @@ Status GetStatus()
 {
   std::lock_guard lock(s_backend_mutex);
   return s_backend ? s_backend->GetServerStatus() : Status{};
+}
+
+void RenewPairingCode()
+{
+  std::lock_guard lock(s_backend_mutex);
+  if (s_backend)
+    s_backend->RenewPairingCode();
 }
 
 void ReleaseSlot(int slot)

@@ -168,6 +168,11 @@ void PhoneRemoteWindow::CreateWidgets()
   server_row->addWidget(new QLabel(tr("Porta:")));
   server_row->addWidget(m_port);
   server_row->addWidget(m_toggle);
+  m_renew = new QPushButton(tr("Novo código"));
+  m_renew->setToolTip(tr("Troca o código de pareamento. Todos os celulares, inclusive os que "
+                         "salvaram o controle na tela de início, precisam escanear o QR code "
+                         "de novo."));
+  server_row->addWidget(m_renew);
 
   m_qr = new QLabel;
   m_qr->setAlignment(Qt::AlignCenter);
@@ -222,6 +227,17 @@ void PhoneRemoteWindow::CreateWidgets()
 void PhoneRemoteWindow::ConnectWidgets()
 {
   connect(m_toggle, &QPushButton::clicked, this, &PhoneRemoteWindow::OnTogglePressed);
+  connect(m_renew, &QPushButton::clicked, this, [this] {
+    const int answer = ModalMessageBox::question(
+        this, tr("Controles por celular"),
+        tr("Trocar o código de pareamento? Os celulares conectados caem e todos precisam "
+           "escanear o novo QR code."));
+    if (answer != QMessageBox::Yes)
+      return;
+    PR::RenewPairingCode();
+    m_shown_url.clear();
+    Refresh();
+  });
   connect(m_address, &QComboBox::currentIndexChanged, this, [this] {
     m_shown_url.clear();
     Refresh();

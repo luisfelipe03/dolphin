@@ -82,6 +82,9 @@ bool Start(u16 port, std::string* error);
 void Stop();
 Status GetStatus();
 void ReleaseSlot(int slot);
+// Throws the pairing code away and makes a new one. A running server restarts with it, which
+// disconnects every phone: they have to scan the new QR code.
+void RenewPairingCode();
 // The Bonjour (mDNS) name for a host name: "name.local", or empty if it has none. Unlike an
 // address it stays the same when the network hands the computer a new one.
 std::string ToBonjourName(std::string_view host_name);

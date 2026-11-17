@@ -194,3 +194,17 @@ TEST(PhoneRemotePairingToken, BadOrExposedFilesAreReplaced)
   ASSERT_TRUE(after_exposure.has_value());
   EXPECT_NE(*after_exposure, *replaced);
 }
+
+// The stored pairing code can be thrown away: phones that had it must scan the QR code again.
+TEST(PhoneRemotePairingToken, RenewReplacesTheStoredToken)
+{
+  TempDir dir;
+  const auto first = LoadOrCreatePairingToken(dir.path);
+  ASSERT_TRUE(first.has_value());
+
+  const auto renewed = RenewPairingToken(dir.path);
+  ASSERT_TRUE(renewed.has_value());
+  EXPECT_EQ(renewed->size(), 32u);
+  EXPECT_NE(*renewed, *first);
+  EXPECT_EQ(LoadOrCreatePairingToken(dir.path), renewed);
+}

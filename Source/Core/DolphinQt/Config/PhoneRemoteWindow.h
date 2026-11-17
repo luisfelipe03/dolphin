@@ -60,6 +60,7 @@ private:
   QComboBox* m_address;
   QSpinBox* m_port;
   QPushButton* m_toggle;
+  QPushButton* m_renew;
   QLabel* m_qr;
   QLabel* m_url;
   QLabel* m_error;

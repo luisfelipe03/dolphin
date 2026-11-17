@@ -31,4 +31,7 @@ std::optional<CertificatePair> LoadOrCreateCertificate(const std::string& dir);
 // restarts (a controller saved to a phone's home screen keeps working). A new one is made when
 // the file is missing, is not a token, or is readable by anyone but its owner.
 std::optional<std::string> LoadOrCreatePairingToken(const std::string& dir);
+// Replaces the stored pairing code with a new one, revoking the old: every phone has to scan
+// the QR code again.
+std::optional<std::string> RenewPairingToken(const std::string& dir);
 }  // namespace ciface::PhoneRemote
