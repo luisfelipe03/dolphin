@@ -234,14 +234,24 @@ void PhoneRemoteWindow::ConnectWidgets()
            "escanear o novo QR code."));
     if (answer != QMessageBox::Yes)
       return;
-    const bool stored = PR::RenewPairingCode();
+    const PR::RenewResult result = PR::RenewPairingCode();
     m_shown_url.clear();
     Refresh();
-    if (stored)
+    if (result == PR::RenewResult::Stored)
+    {
       m_error->hide();
-    else
+    }
+    else if (result == PR::RenewResult::MemoryOnly)
+    {
       ShowError(tr("O código antigo foi cancelado, mas não foi possível gravar o novo: ele vale "
                    "só até o Dolphin fechar."));
+    }
+    else
+    {
+      ShowError(tr("Não foi possível gravar o código novo nem apagar o antigo. O novo vale até "
+                   "o Dolphin fechar; depois disso o código antigo volta a valer. Verifique as "
+                   "permissões da pasta de configuração do Dolphin."));
+    }
   });
   connect(m_address, &QComboBox::currentIndexChanged, this, [this] {
     m_shown_url.clear();

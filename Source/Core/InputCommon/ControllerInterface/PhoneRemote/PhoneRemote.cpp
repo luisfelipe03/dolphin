@@ -168,11 +168,10 @@ public:
     if (m_server && m_server->GetPort() == port)
       return true;
     StopServerLocked();
-    return StartServerLocked(port, error, {});
+    return StartServerLocked(port, error);
   }
 
-  // `token` empty: use the stored pairing code (or make one).
-  bool StartServerLocked(u16 port, std::string* error, std::string token)
+  bool StartServerLocked(u16 port, std::string* error)
   {
     const auto certificate =
         LoadOrCreateCertificate(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP);
@@ -186,10 +185,11 @@ public:
     config.port = port;
     config.web_root = File::GetSysDirectory() + "PhoneRemote" DIR_SEP;
     config.certificate = *certificate;
-    // Kept across restarts when possible; a fresh one otherwise.
+    // Kept across restarts when possible; a fresh one otherwise. After a renewal that could not
+    // be stored, the code in memory is the only valid one.
     config.pairing_token =
-        !token.empty() ?
-            std::move(token) :
+        !m_unsaved_token.empty() ?
+            m_unsaved_token :
             LoadOrCreatePairingToken(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP)
                 .value_or(GeneratePairingToken());
     const std::string pairing_token = config.pairing_token;
@@ -205,29 +205,32 @@ public:
     return true;
   }
 
-  // Returns whether the new code could be stored. Either way the old one stops working: the
-  // server never goes back to it.
-  bool RenewPairingCode()
+  RenewResult RenewPairingCode()
   {
     std::lock_guard lock(m_server_mutex);
     const u16 port = m_server ? m_server->GetPort() : 0;
     StopServerLocked();
 
     const std::string dir = File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP;
-    std::optional<std::string> token = RenewPairingToken(dir);
-    const bool stored = token.has_value();
-    if (!stored)
+    RenewResult result = RenewResult::Stored;
+    if (const std::optional<std::string> token = RenewPairingToken(dir))
     {
-      // Could not write the new code. Remove the old one so it is not loaded again, and carry
-      // on with a code that lives only in memory.
-      File::Delete(dir + "pairing_token");
-      token = GeneratePairingToken();
+      m_unsaved_token.clear();
+    }
+    else
+    {
+      // Could not write the new code. From here on this session uses a code kept in memory
+      // and never reads the stored one again, whether or not the old file could be removed.
+      m_unsaved_token = GeneratePairingToken();
+      const std::string path = dir + "pairing_token";
+      File::Delete(path);
+      result = File::Exists(path) ? RenewResult::OldCodeRemains : RenewResult::MemoryOnly;
     }
 
     std::string error;
     if (port != 0)
-      StartServerLocked(port, &error, std::move(*token));
-    return stored;
+      StartServerLocked(port, &error);
+    return result;
   }
 
   void StopServer()
@@ -309,6 +312,8 @@ private:
   mutable std::mutex m_server_mutex;
   std::unique_ptr<Server> m_server;
   std::string m_pairing_token;
+  // Set when a renewed pairing code could not be stored: used instead of the stored one.
+  std::string m_unsaved_token;
 };
 }  // namespace
 
@@ -518,10 +523,10 @@ Status GetStatus()
   return s_backend ? s_backend->GetServerStatus() : Status{};
 }
 
-bool RenewPairingCode()
+RenewResult RenewPairingCode()
 {
   std::lock_guard lock(s_backend_mutex);
-  return s_backend && s_backend->RenewPairingCode();
+  return s_backend ? s_backend->RenewPairingCode() : RenewResult::OldCodeRemains;
 }
 
 void ReleaseSlot(int slot)

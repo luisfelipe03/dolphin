@@ -82,11 +82,20 @@ bool Start(u16 port, std::string* error);
 void Stop();
 Status GetStatus();
 void ReleaseSlot(int slot);
+enum class RenewResult
+{
+  // The new code is stored and will be used from now on.
+  Stored,
+  // The new code could not be stored. The old one is gone; the new one is used until Dolphin
+  // closes, and another is made next time.
+  MemoryOnly,
+  // The new code could not be stored and the old one could not be removed either. The new one
+  // is used until Dolphin closes, but the old one comes back after that.
+  OldCodeRemains,
+};
 // Throws the pairing code away and makes a new one. A running server restarts with it, which
-// disconnects every phone: they have to scan the new QR code. Returns false if the new code
-// could not be stored; the old one is revoked all the same, but the new one then lasts only
-// until Dolphin closes.
-bool RenewPairingCode();
+// disconnects every phone: they have to scan the new QR code.
+RenewResult RenewPairingCode();
 // The Bonjour (mDNS) name for a host name: "name.local", or empty if it has none. Unlike an
 // address it stays the same when the network hands the computer a new one.
 std::string ToBonjourName(std::string_view host_name);
