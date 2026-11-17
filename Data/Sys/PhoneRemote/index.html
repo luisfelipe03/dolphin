@@ -21,6 +21,7 @@
         <i data-led="0"></i><i data-led="1"></i><i data-led="2"></i><i data-led="3"></i>
       </div>
       <button id="mode" class="mode" type="button">⇄ Horizontal</button>
+      <button id="settings" class="mode gear" type="button" aria-label="Ajustes">⚙</button>
       <span id="rotation-hint" class="rtt slow" hidden>ative a trava de rotação</span>
       <span id="no-motion" class="rtt slow" hidden>sem sensor de movimento</span>
       <span id="rtt" class="rtt">-- ms</span>
@@ -76,6 +77,25 @@
       <div class="face">
         <div class="btn round" data-button="One">1</div>
         <div class="btn round" data-button="Two">2</div>
+      </div>
+    </div>
+
+    <div id="settings-panel" class="overlay" hidden>
+      <div class="panel">
+        <h2>Ajustes</h2>
+        <div class="setting">
+          <span id="rumble-label">Vibração</span>
+          <button id="rumble-toggle" class="toggle" type="button">Ligada</button>
+        </div>
+        <div class="setting">
+          <span>Volume do controle</span>
+          <span class="stepper">
+            <button id="volume-down" type="button" aria-label="Diminuir volume">−</button>
+            <span id="volume-value">100%</span>
+            <button id="volume-up" type="button" aria-label="Aumentar volume">+</button>
+          </span>
+        </div>
+        <button id="settings-close" class="close" type="button">Fechar</button>
       </div>
     </div>
 

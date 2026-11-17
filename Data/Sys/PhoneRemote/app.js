@@ -64,6 +64,9 @@ const state = {
   pingTimer: null,
   wakeLock: null,
   mode: null,
+  settings: null,
+  // Whether the game currently wants the controller to rumble.
+  rumbleWanted: false,
 };
 
 // ---------- Layout mode ----------
@@ -211,13 +214,101 @@ function setRtt(ms) {
   el.classList.toggle("slow", ms !== null && ms > SLOW_RTT_MS);
 }
 
+// ---------- Settings ----------
+
+const VOLUME_MAX = 2;
+const VOLUME_STEP = 0.1;
+
+// Saved settings, or the defaults: real vibration starts on, the simulated one (phones with no
+// vibration for web pages, i.e. iPhone) starts off.
+function parseSettings(raw, canVibrate) {
+  const settings = { rumble: canVibrate, volume: 1 };
+  try {
+    const saved = JSON.parse(raw);
+    if (saved && typeof saved.rumble === "boolean")
+      settings.rumble = saved.rumble;
+    if (saved && Number.isFinite(saved.volume))
+      settings.volume = Math.min(Math.max(saved.volume, 0), VOLUME_MAX);
+  } catch (e) {
+    // Nothing saved, or not valid: defaults.
+  }
+  return settings;
+}
+
+function stepVolume(volume, direction) {
+  const steps = Math.round(volume / VOLUME_STEP) + direction;
+  return Math.min(Math.max(Math.round(steps * VOLUME_STEP * 100) / 100, 0), VOLUME_MAX);
+}
+
+function canVibrate() {
+  return typeof navigator.vibrate === "function";
+}
+
+function loadSettings() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem("phoneRemoteSettings");
+  } catch (e) {
+    // Private mode: defaults, not remembered.
+  }
+  return parseSettings(raw, canVibrate());
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem("phoneRemoteSettings", JSON.stringify(state.settings));
+  } catch (e) {
+    // Private mode: the settings last until the page closes.
+  }
+}
+
+function showSettings() {
+  const settings = state.settings;
+  $("rumble-label").textContent = canVibrate() ? "Vibração" : "Vibração simulada (zumbido)";
+  $("rumble-toggle").textContent = settings.rumble ? "Ligada" : "Desligada";
+  $("rumble-toggle").classList.toggle("on", settings.rumble);
+  $("volume-value").textContent = Math.round(settings.volume * 100) + "%";
+}
+
+function applySettings() {
+  if (audio.master)
+    audio.master.gain.value = state.settings.volume;
+  // Takes effect at once, also in the middle of a rumble.
+  setRumble(state.rumbleWanted);
+  saveSettings();
+  showSettings();
+}
+
+function setupSettings() {
+  $("settings").addEventListener("click", () => {
+    showSettings();
+    $("settings-panel").hidden = false;
+  });
+  $("settings-close").addEventListener("click", () => {
+    $("settings-panel").hidden = true;
+  });
+  $("rumble-toggle").addEventListener("click", () => {
+    state.settings.rumble = !state.settings.rumble;
+    applySettings();
+  });
+  $("volume-down").addEventListener("click", () => {
+    state.settings.volume = stepVolume(state.settings.volume, -1);
+    applySettings();
+  });
+  $("volume-up").addEventListener("click", () => {
+    state.settings.volume = stepVolume(state.settings.volume, 1);
+    applySettings();
+  });
+}
+
 // ---------- Sound and vibration ----------
 
 const audio = {
   context: null,
-  // Speaker chain: sources -> filter -> gain -> output.
+  // Speaker chain: sources -> filter -> gain (the game's volume) -> master (the user's) -> output.
   filter: null,
   gain: null,
+  master: null,
   nextTime: 0,
   rate: 0,
   resampler: { last: 0, phase: 0 },
@@ -242,8 +333,11 @@ function startAudio() {
     audio.filter = audio.context.createBiquadFilter();
     audio.filter.type = "lowpass";
     audio.gain = audio.context.createGain();
+    audio.master = audio.context.createGain();
+    audio.master.gain.value = state.settings.volume;
     audio.filter.connect(audio.gain);
-    audio.gain.connect(audio.context.destination);
+    audio.gain.connect(audio.master);
+    audio.master.connect(audio.context.destination);
   }
   audio.context.resume();
 }
@@ -325,15 +419,18 @@ function hapticTick() {
   document.head.removeChild(label);
 }
 
-function setRumble(on) {
-  document.body.classList.toggle("rumbling", on);
+// `wanted` is what the game asked for; the user's setting has the last word.
+function setRumble(wanted) {
+  state.rumbleWanted = wanted;
+  const on = wanted && state.settings.rumble;
 
-  if (navigator.vibrate) {
+  if (canVibrate()) {
     navigator.vibrate(on ? 10000 : 0);
     return;
   }
 
-  // No vibration API (iPhone).
+  // No vibration API (iPhone): simulate it.
+  document.body.classList.toggle("rumbling", on);
   if (on && !audio.hapticTimer) {
     hapticTick();
     audio.hapticTimer = setInterval(hapticTick, HAPTIC_TICK_MS);
@@ -716,6 +813,7 @@ async function enter() {
 }
 
 function main() {
+  state.settings = loadSettings();
   state.token = readToken();
   if (!state.token) {
     showStart("Escaneie o QR code mostrado no Dolphin para entrar.");
@@ -723,6 +821,7 @@ function main() {
   }
   state.id = loadClientId();
   setupButtons();
+  setupSettings();
   setMode(loadMode());
   $("enter").addEventListener("click", enter);
   $("overlay-action").addEventListener("click", rejoin);

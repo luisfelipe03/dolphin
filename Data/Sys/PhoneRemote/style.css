@@ -340,3 +340,64 @@ body.rumbling::after {
   pointer-events: none;
   box-shadow: inset 0 0 0 5px rgba(255, 255, 255, 0.35);
 }
+
+/* Settings: a gear in the bar opens a panel over the controller. */
+.mode.gear {
+  margin-left: 0;
+  font-size: 16px;
+}
+
+.panel {
+  width: min(100%, 360px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: 16px;
+  text-align: left;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel button {
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.panel .toggle.on,
+.panel .close {
+  border-color: var(--led-on);
+  background: var(--led-on);
+  color: #fff;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#volume-value {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
