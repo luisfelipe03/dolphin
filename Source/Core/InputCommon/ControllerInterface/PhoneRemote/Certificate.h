@@ -26,4 +26,9 @@ std::optional<CertificatePair> GenerateCertificate(int validity_days = CERTIFICA
 // the other, or the certificate expires within CERTIFICATE_RENEW_DAYS, generates a new pair and
 // writes it to `dir` (which must end with a path separator).
 std::optional<CertificatePair> LoadOrCreateCertificate(const std::string& dir);
+
+// The pairing code the QR code carries, kept in <dir>/pairing_token so it stays the same across
+// restarts (a controller saved to a phone's home screen keeps working). A new one is made when
+// the file is missing, is not a token, or is readable by anyone but its owner.
+std::optional<std::string> LoadOrCreatePairingToken(const std::string& dir);
 }  // namespace ciface::PhoneRemote

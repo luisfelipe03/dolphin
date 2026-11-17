@@ -282,6 +282,10 @@ void MenuBar::AddToolsMenu()
 
   tools_menu->addAction(tr("&Cheats Manager"), this, [this] { emit ShowCheatsManager(); });
 
+#ifdef HAVE_PHONE_REMOTE
+  tools_menu->addAction(tr("Controles por celular…"), this, [this] { emit ShowPhoneRemote(); });
+#endif
+
   tools_menu->addAction(tr("&FIFO Player"), this, &MenuBar::ShowFIFOPlayer);
 
   auto* usb_device_menu = new QMenu(tr("&Emulated USB Devices"), tools_menu);

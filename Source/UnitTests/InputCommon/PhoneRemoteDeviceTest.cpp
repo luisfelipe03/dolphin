@@ -172,6 +172,21 @@ TEST(PhoneRemoteDevice, NunchukLayoutAttachesANunchuk)
   EXPECT_EQ(State(device, "Nunchuk Y+"), 0.0);
 }
 
+// The computer's Bonjour name is offered next to its addresses: unlike them it does not change
+// when the router hands out a new address, which matters for a controller saved to a phone.
+TEST(PhoneRemoteAddresses, BonjourNameFromHostName)
+{
+  EXPECT_EQ(ToBonjourName("MacBook-de-Ana.local"), "MacBook-de-Ana.local");
+  EXPECT_EQ(ToBonjourName("macbook"), "macbook.local");
+  // Names from other domains do not resolve by Bonjour, and odd characters have no place in a
+  // URL: offer nothing.
+  EXPECT_EQ(ToBonjourName("server.example.com"), "");
+  EXPECT_EQ(ToBonjourName("bad name.local"), "");
+  EXPECT_EQ(ToBonjourName("a/b"), "");
+  EXPECT_EQ(ToBonjourName(""), "");
+  EXPECT_EQ(ToBonjourName(".local"), "");
+}
+
 TEST(PhoneRemoteDevice, ExposesAllControls)
 {
   Device device(0, std::make_shared<SlotIO>());

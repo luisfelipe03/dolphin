@@ -141,9 +141,22 @@ function updateLayout() {
 
 // ---------- Identity and pairing ----------
 
-function readToken() {
-  const match = /(?:^#|&)t=([0-9a-f]+)/.exec(location.hash);
+// The pairing code arrives in the QR code's "#t=" and is copied to "?t=", because a page saved
+// to the home screen is reopened at its address and not every phone keeps the "#" part.
+function parseToken(hash, search) {
+  const match = /(?:^#|&)t=([0-9a-f]+)/.exec(hash) || /(?:^\?|&)t=([0-9a-f]+)/.exec(search);
   return match ? match[1] : null;
+}
+
+function readToken() {
+  const token = parseToken(location.hash, location.search);
+  try {
+    if (token && !/(?:^\?|&)t=/.test(location.search))
+      history.replaceState(null, "", `${location.pathname}?t=${token}#t=${token}`);
+  } catch (e) {
+    // The address stays as it is; the page works the same.
+  }
+  return token;
 }
 
 function loadClientId() {

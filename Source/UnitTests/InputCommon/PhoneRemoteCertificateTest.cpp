@@ -153,3 +153,44 @@ TEST(PhoneRemoteCertificate, ExpiringCertificateIsRegenerated)
   EXPECT_NE(pair->cert_pem, short_lived->cert_pem);
   EXPECT_GE(ValidityDays(pair->cert_pem), 396);
 }
+
+// The pairing code survives restarts, so a controller saved to a phone's home screen keeps
+// working; like the key, it is readable by the owner only.
+TEST(PhoneRemotePairingToken, IsCreatedOnceAndReused)
+{
+  TempDir dir;
+  const auto first = LoadOrCreatePairingToken(dir.path);
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(first->size(), 32u);
+  EXPECT_EQ(first->find_first_not_of("0123456789abcdef"), std::string::npos);
+
+  const auto second = LoadOrCreatePairingToken(dir.path);
+  ASSERT_TRUE(second.has_value());
+  EXPECT_EQ(*second, *first);
+
+  struct stat st;
+  ASSERT_EQ(stat((dir.path + "pairing_token").c_str(), &st), 0);
+  EXPECT_EQ(st.st_mode & (S_IRWXG | S_IRWXO), 0u);
+}
+
+TEST(PhoneRemotePairingToken, BadOrExposedFilesAreReplaced)
+{
+  TempDir dir;
+  const auto first = LoadOrCreatePairingToken(dir.path);
+  ASSERT_TRUE(first.has_value());
+  const std::string path = dir.path + "pairing_token";
+
+  // Not a token.
+  ASSERT_TRUE(File::WriteStringToFile(path, "hello"));
+  ASSERT_EQ(chmod(path.c_str(), S_IRUSR | S_IWUSR), 0);
+  const auto replaced = LoadOrCreatePairingToken(dir.path);
+  ASSERT_TRUE(replaced.has_value());
+  EXPECT_EQ(replaced->size(), 32u);
+  EXPECT_NE(*replaced, "hello");
+
+  // Readable by others: no longer a secret.
+  ASSERT_EQ(chmod(path.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH), 0);
+  const auto after_exposure = LoadOrCreatePairingToken(dir.path);
+  ASSERT_TRUE(after_exposure.has_value());
+  EXPECT_NE(*after_exposure, *replaced);
+}

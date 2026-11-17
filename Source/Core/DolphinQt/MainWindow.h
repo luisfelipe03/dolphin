@@ -50,6 +50,7 @@ class RegisterWidget;
 class RenderWidget;
 class SearchBar;
 class SettingsWindow;
+class PhoneRemoteWindow;
 class SkylanderPortalWindow;
 class ThreadWidget;
 class ToolBar;
@@ -256,6 +257,7 @@ private:
   // m_fifo_window doesn't set MainWindow as its parent so that the fifo can be focused without
   // raising the main window, so use a unique_ptr to make sure it gets destroyed.
   std::unique_ptr<FIFOPlayerWindow> m_fifo_window = nullptr;
+  PhoneRemoteWindow* m_phone_remote_window = nullptr;
   SkylanderPortalWindow* m_skylander_window = nullptr;
   InfinityBaseWindow* m_infinity_window = nullptr;
   WiiSpeakWindow* m_wii_speak_window = nullptr;

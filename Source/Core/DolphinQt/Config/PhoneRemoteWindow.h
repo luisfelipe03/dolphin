@@ -28,6 +28,11 @@ public:
   explicit PhoneRemoteWindow(QWidget* parent);
   ~PhoneRemoteWindow() override;
 
+  // The one window, created by the main window at startup so the server can come up on its
+  // own and phones keep being served while no settings window is open. Null before that.
+  static PhoneRemoteWindow* Instance();
+  void ShowAndRaise();
+
 private:
   struct SlotRow
   {
@@ -42,6 +47,8 @@ private:
   void RefreshAddresses();
   void ConnectWidgets();
   void OnTogglePressed();
+  // Starts the server on the configured port. Returns whether it is running.
+  bool StartServer();
   void Refresh();
   void UpdateQrCode(const std::string& url);
   // Maps the emulated Wii Remote for `slot` to that slot's phone using the bundled profile.

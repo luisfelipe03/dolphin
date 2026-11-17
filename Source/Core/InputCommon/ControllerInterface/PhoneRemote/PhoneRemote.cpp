@@ -13,6 +13,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <unistd.h>
 
 #include <fmt/format.h>
 
@@ -180,7 +181,10 @@ public:
     config.port = port;
     config.web_root = File::GetSysDirectory() + "PhoneRemote" DIR_SEP;
     config.certificate = *certificate;
-    config.pairing_token = GeneratePairingToken();
+    // Kept across restarts when possible; a fresh one otherwise.
+    config.pairing_token =
+        LoadOrCreatePairingToken(File::GetUserPath(D_CONFIG_IDX) + "PhoneRemote" DIR_SEP)
+            .value_or(GeneratePairingToken());
     const std::string pairing_token = config.pairing_token;
 
     auto server =
@@ -487,6 +491,28 @@ void ReleaseSlot(int slot)
   std::lock_guard lock(s_backend_mutex);
   if (s_backend)
     s_backend->ReleaseServerSlot(slot);
+}
+
+std::string ToBonjourName(std::string_view host_name)
+{
+  constexpr std::string_view suffix = ".local";
+  std::string_view label = host_name;
+  if (label.ends_with(suffix))
+    label.remove_suffix(suffix.size());
+
+  // What is left must be a single plain label: letters, digits and hyphens.
+  const bool plain = !label.empty() && std::ranges::all_of(label, [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+  });
+  return plain ? std::string(label) + std::string(suffix) : std::string();
+}
+
+std::string GetBonjourName()
+{
+  char name[256] = {};
+  if (gethostname(name, sizeof(name) - 1) != 0)
+    return {};
+  return ToBonjourName(name);
 }
 
 PointerTuning GetPointerTuning(u8 sensitivity_percent, double default_fov_x, double default_fov_y,

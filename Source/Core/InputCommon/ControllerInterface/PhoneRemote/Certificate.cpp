@@ -24,6 +24,7 @@
 
 #include "Common/FileUtil.h"
 #include "Common/Logging/Log.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/Server.h"
 
 namespace ciface::PhoneRemote
 {
@@ -232,5 +233,22 @@ std::optional<CertificatePair> LoadOrCreateCertificate(const std::string& dir)
   }
 
   return pair;
+}
+
+std::optional<std::string> LoadOrCreatePairingToken(const std::string& dir)
+{
+  const std::string path = dir + "pairing_token";
+
+  std::string stored;
+  if (IsPrivateFile(path) && File::ReadFileToString(path, stored) && stored.size() == 32 &&
+      stored.find_first_not_of("0123456789abcdef") == std::string::npos)
+  {
+    return stored;
+  }
+
+  std::string token = GeneratePairingToken();
+  if (!File::CreateFullPath(dir) || !WritePrivateFile(path, token))
+    return std::nullopt;
+  return token;
 }
 }  // namespace ciface::PhoneRemote

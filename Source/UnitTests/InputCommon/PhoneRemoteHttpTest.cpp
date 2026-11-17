@@ -98,6 +98,15 @@ TEST(PhoneRemoteHttp, ResolvesKnownFiles)
   EXPECT_EQ(css->content_type, "text/css; charset=utf-8");
 }
 
+// The icon a phone shows when the controller is added to its home screen.
+TEST(PhoneRemoteHttp, ResolvesTheHomeScreenIcon)
+{
+  const auto icon = ResolveStaticFile("/icon.png");
+  ASSERT_TRUE(icon.has_value());
+  EXPECT_EQ(icon->file_name, "icon.png");
+  EXPECT_EQ(icon->content_type, "image/png");
+}
+
 TEST(PhoneRemoteHttp, UnknownPathsAre404)
 {
   for (const char* path : {"/../../etc/passwd", "/app.js/..", "/index.html", "//", "/%2e%2e/x", ""})

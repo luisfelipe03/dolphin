@@ -82,6 +82,12 @@ bool Start(u16 port, std::string* error);
 void Stop();
 Status GetStatus();
 void ReleaseSlot(int slot);
+// The Bonjour (mDNS) name for a host name: "name.local", or empty if it has none. Unlike an
+// address it stays the same when the network hands the computer a new one.
+std::string ToBonjourName(std::string_view host_name);
+// This computer's Bonjour name, or empty.
+std::string GetBonjourName();
+
 // Settings of the emulated Wii Remote's gyro pointer, in degrees.
 struct PointerTuning
 {

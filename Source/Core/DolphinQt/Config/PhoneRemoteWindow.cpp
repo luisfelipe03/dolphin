@@ -47,6 +47,10 @@ namespace PR = ciface::PhoneRemote;
 namespace
 {
 constexpr const char* PORT_SETTING = "phoneremote/port";
+// Whether the server was on when it was last used: if so it comes up again with Dolphin.
+constexpr const char* AUTOSTART_SETTING = "phoneremote/autostart";
+
+PhoneRemoteWindow* s_instance = nullptr;
 constexpr int REFRESH_INTERVAL_MS = 250;
 constexpr int SLOW_RTT_MS = 50;
 constexpr int QR_BORDER_MODULES = 4;
@@ -116,11 +120,32 @@ PhoneRemoteWindow::PhoneRemoteWindow(QWidget* parent) : QDialog(parent)
   CreateWidgets();
   ConnectWidgets();
   Refresh();
+
+  s_instance = this;
+
+  // Left on last time: turn it on again, once the main window has finished starting up. The
+  // question about replacing the mapping was answered when it was first turned on.
+  if (Settings::GetQSettings().value(QLatin1String(AUTOSTART_SETTING), false).toBool())
+    QTimer::singleShot(0, this, [this] { StartServer(); });
 }
 
 PhoneRemoteWindow::~PhoneRemoteWindow()
 {
   Mixer::SetWiimoteSpeakerSink(nullptr);
+  if (s_instance == this)
+    s_instance = nullptr;
+}
+
+PhoneRemoteWindow* PhoneRemoteWindow::Instance()
+{
+  return s_instance;
+}
+
+void PhoneRemoteWindow::ShowAndRaise()
+{
+  show();
+  raise();
+  activateWindow();
 }
 
 void PhoneRemoteWindow::CreateWidgets()
@@ -212,6 +237,7 @@ void PhoneRemoteWindow::OnTogglePressed()
   if (PR::GetStatus().running)
   {
     PR::Stop();
+    Settings::GetQSettings().setValue(QLatin1String(AUTOSTART_SETTING), false);
     Refresh();
     return;
   }
@@ -219,10 +245,17 @@ void PhoneRemoteWindow::OnTogglePressed()
   const int answer = ModalMessageBox::question(
       this, tr("Controles por celular"),
       tr("Quando um celular entrar numa vaga, o mapeamento do Wii Remote daquela vaga será "
-         "substituído pelo perfil \"Phone Remote\". Continuar?"));
+         "substituído pelo perfil \"Phone Remote\". Continuar?\n\nO servidor passa a ligar "
+         "sozinho quando o Dolphin abrir, até você desligá-lo aqui."));
   if (answer != QMessageBox::Yes)
     return;
 
+  if (StartServer())
+    Settings::GetQSettings().setValue(QLatin1String(AUTOSTART_SETTING), true);
+}
+
+bool PhoneRemoteWindow::StartServer()
+{
   RefreshAddresses();
   const u16 port = static_cast<u16>(m_port->value());
   Settings::GetQSettings().setValue(QLatin1String(PORT_SETTING), port);
@@ -234,12 +267,14 @@ void PhoneRemoteWindow::OnTogglePressed()
                  "outra. Se os celulares não conseguirem abrir a página, permita conexões de "
                  "entrada para o Dolphin no firewall do macOS.")
                   .arg(QString::fromStdString(error)));
-    return;
+    Refresh();
+    return false;
   }
 
   m_error->hide();
   m_last_states = {};
   Refresh();
+  return true;
 }
 
 void PhoneRemoteWindow::Refresh()
@@ -423,6 +458,10 @@ void PhoneRemoteWindow::RefreshAddresses()
   m_address->clear();
   for (const std::string& ip : PR::GetLocalAddresses())
     m_address->addItem(QString::fromStdString(ip));
+  // Last, the computer's name: it survives address changes, so it is the one to use for a
+  // controller saved to a phone's home screen.
+  if (const std::string name = PR::GetBonjourName(); !name.empty())
+    m_address->addItem(QString::fromStdString(name));
   const int index = m_address->findText(selected);
   m_address->setCurrentIndex(index >= 0 ? index : 0);
   m_shown_url.clear();

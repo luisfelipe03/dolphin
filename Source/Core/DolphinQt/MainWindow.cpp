@@ -80,6 +80,9 @@
 #include "DolphinQt/Config/LogConfigWidget.h"
 #include "DolphinQt/Config/LogWidget.h"
 #include "DolphinQt/Config/Mapping/MappingWindow.h"
+#ifdef HAVE_PHONE_REMOTE
+#include "DolphinQt/Config/PhoneRemoteWindow.h"
+#endif
 #include "DolphinQt/Config/SettingsWindow.h"
 #include "DolphinQt/Debugger/AssemblerWidget.h"
 #include "DolphinQt/Debugger/BreakpointWidget.h"
@@ -242,6 +245,14 @@ MainWindow::MainWindow(Core::System& system, std::unique_ptr<BootParameters> boo
 
   InitControllers();
   ConnectHotkeys();
+
+#ifdef HAVE_PHONE_REMOTE
+  // Created here rather than with the controller settings: it brings the phone server back up
+  // if it was left on, and keeps serving the phones whatever windows are open.
+  m_phone_remote_window = new PhoneRemoteWindow(this);
+  connect(m_menu_bar, &MenuBar::ShowPhoneRemote, m_phone_remote_window,
+          &PhoneRemoteWindow::ShowAndRaise);
+#endif
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,

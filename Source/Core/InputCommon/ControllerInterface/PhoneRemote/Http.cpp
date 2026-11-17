@@ -16,10 +16,11 @@ namespace
 constexpr std::string_view HEAD_END = "\r\n\r\n";
 constexpr std::string_view LINE_END = "\r\n";
 
-constexpr std::array<std::pair<std::string_view, StaticFile>, 3> STATIC_FILES{{
+constexpr std::array<std::pair<std::string_view, StaticFile>, 4> STATIC_FILES{{
     {"/", {"index.html", "text/html; charset=utf-8"}},
     {"/app.js", {"app.js", "text/javascript; charset=utf-8"}},
     {"/style.css", {"style.css", "text/css; charset=utf-8"}},
+    {"/icon.png", {"icon.png", "image/png"}},
 }};
 
 ParseResult BadRequest()

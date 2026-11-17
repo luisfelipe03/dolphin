@@ -305,3 +305,18 @@ outros (cima = borda direita do celular, esquerda = topo, frente = costas do apa
 o ponteiro e os gestos continuarem valendo com o celular nas duas mãos. O Nunchuk emulado não
 tem sensor de movimento próprio: jogos que pedem balançar as duas mãos separadas não
 funcionam; "Sacudir" cobre os que só pedem sacudida.
+
+## Adendo: servidor ligado sozinho e controle na tela de início
+
+- **Servidor ligado sozinho.** A janela "Controles por celular" passa a existir desde a
+  abertura do Dolphin (criada pela janela principal) e ganhou um item no menu Ferramentas.
+  Ligar o servidor grava `phoneremote/autostart`; na abertura seguinte ele sobe sozinho, sem
+  repetir a pergunta sobre o mapeamento. Desligar na janela desfaz.
+- **Controle na tela de início do celular.** A página declara-se como aplicativo de tela
+  cheia (ícone, título, barra de status translúcida). Para o atalho continuar valendo:
+  o código de pareamento fica gravado (`pairing_token`, só o dono lê) e é o mesmo entre
+  reinícios; a página copia o código de `#t=` para `?t=`; e a lista de endereços inclui o nome
+  Bonjour do computador (`nome.local`), que não muda com o IP.
+- Risco conhecido: o certificado é autoassinado e o iPhone pode recusar abrir a página
+  em tela cheia sem a confirmação que o Safari oferece. Só o teste no aparelho diz.
+- Imagem em 16:9 no monitor ultrawide: descartado a pedido do usuário.

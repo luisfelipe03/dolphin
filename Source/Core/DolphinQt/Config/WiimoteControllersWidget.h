@@ -82,6 +82,5 @@ private:
 
 #ifdef HAVE_PHONE_REMOTE
   QPushButton* m_phone_remote_button;
-  class PhoneRemoteWindow* m_phone_remote_window;
 #endif
 };
