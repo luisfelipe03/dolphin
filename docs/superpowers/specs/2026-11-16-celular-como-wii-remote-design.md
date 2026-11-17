@@ -320,3 +320,11 @@ funcionam; "Sacudir" cobre os que só pedem sacudida.
 - Risco conhecido: o certificado é autoassinado e o iPhone pode recusar abrir a página
   em tela cheia sem a confirmação que o Safari oferece. Só o teste no aparelho diz.
 - Imagem em 16:9 no monitor ultrawide: descartado a pedido do usuário.
+
+## Fora do escopo, por decisão do usuário
+
+- Nunchuk feito com um segundo celular: não será implementado. Jogos que dependem do
+  movimento do próprio Nunchuk (boxe do Wii Sports; arco e flecha, ciclismo e jet ski do
+  Wii Sports Resort) ficam sem suporte.
+- Aplicativo nativo para iPhone (vibração real): descartado pelo trabalho de instalação.
+- Ajuste de imagem para monitor ultrawide: descartado.
