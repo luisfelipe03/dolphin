@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <span>
+#include <utility>
 
 #include "AudioCommon/Enums.h"
 #include "Common/ChunkFile.h"
@@ -263,10 +265,37 @@ void Mixer::PushStreamingSamples(const s16* samples, std::size_t num_samples)
   }
 }
 
+namespace
+{
+std::mutex s_wiimote_speaker_sink_mutex;
+Mixer::WiimoteSpeakerSink s_wiimote_speaker_sink;
+}  // namespace
+
+void Mixer::SetWiimoteSpeakerSink(WiimoteSpeakerSink sink)
+{
+  std::lock_guard lock(s_wiimote_speaker_sink_mutex);
+  s_wiimote_speaker_sink = std::move(sink);
+}
+
 void Mixer::PushWiimoteSpeakerSamples(std::size_t wiimote_index, const s16* samples,
                                       std::size_t num_samples, u32 sample_rate_divisor)
 {
-  if (!IsOutputSampleRateValid() || wiimote_index >= m_wiimote_speaker_mixers.size())
+  if (wiimote_index >= m_wiimote_speaker_mixers.size())
+    return;
+
+  if (sample_rate_divisor != 0)
+  {
+    std::lock_guard lock(s_wiimote_speaker_sink_mutex);
+    if (s_wiimote_speaker_sink &&
+        s_wiimote_speaker_sink(wiimote_index, std::span{samples, num_samples},
+                               static_cast<u32>(FIXED_SAMPLE_RATE_DIVIDEND / sample_rate_divisor),
+                               m_wiimote_speaker_volumes[wiimote_index]))
+    {
+      return;
+    }
+  }
+
+  if (!IsOutputSampleRateValid())
     return;
 
   if (!m_config_wiimote_enable_speaker)
@@ -375,7 +404,11 @@ void Mixer::SetStreamingVolume(u32 lvolume, u32 rvolume)
 void Mixer::SetWiimoteSpeakerVolume(std::size_t wiimote_index, u32 lvolume, u32 rvolume)
 {
   if (wiimote_index < m_wiimote_speaker_mixers.size())
+  {
     m_wiimote_speaker_mixers[wiimote_index].SetVolume(lvolume, rvolume);
+    m_wiimote_speaker_volumes[wiimote_index] =
+        static_cast<u8>(std::min<u32>(std::max(lvolume, rvolume), 255));
+  }
 }
 
 void Mixer::SetGBAVolume(std::size_t device_number, u32 lvolume, u32 rvolume)

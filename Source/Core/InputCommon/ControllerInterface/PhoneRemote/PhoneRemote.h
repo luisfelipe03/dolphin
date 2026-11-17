@@ -10,6 +10,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -81,6 +82,9 @@ bool Start(u16 port, std::string* error);
 void Stop();
 Status GetStatus();
 void ReleaseSlot(int slot);
+// Sends Wii Remote speaker audio (mono, `volume` from 0 to 255) to the phone in `slot`. Returns
+// false when there is no phone there, so the caller can play the audio on the computer instead.
+bool PushSpeakerSamples(int slot, std::span<const s16> samples, u32 sample_rate, u8 volume);
 // Addresses of the interfaces that are up that a phone on the same network can reach: IPv4
 // first, then IPv6 (see IsReachableAddress).
 std::vector<std::string> GetLocalAddresses();

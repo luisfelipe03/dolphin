@@ -25,6 +25,7 @@ class PhoneRemoteWindow final : public QDialog
   Q_OBJECT
 public:
   explicit PhoneRemoteWindow(QWidget* parent);
+  ~PhoneRemoteWindow() override;
 
 private:
   struct SlotRow

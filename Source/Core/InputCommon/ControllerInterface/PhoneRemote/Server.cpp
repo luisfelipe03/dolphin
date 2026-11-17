@@ -49,6 +49,8 @@ constexpr int POLL_INTERVAL_MS = 20;
 constexpr int ACCEPT_POLL_MS = 50;
 constexpr size_t MAX_CONNECTIONS = 16;
 constexpr size_t MAX_UNDECODED_BYTES = 4096;
+// About a third of a second of Wii Remote speaker audio.
+constexpr size_t MAX_PENDING_AUDIO_MESSAGES = 48;
 
 std::string MbedtlsError(int code)
 {
@@ -145,6 +147,14 @@ struct Server::Connection
     if (!message.empty())
       outbox.push_back(std::move(message));
     kick = kick || kick_after;
+  }
+
+  // For messages that are worthless late (speaker audio): dropped if the phone is not keeping up.
+  void EnqueueDroppable(std::vector<u8> message)
+  {
+    std::lock_guard lock(outbox_mutex);
+    if (outbox.size() < MAX_PENDING_AUDIO_MESSAGES)
+      outbox.push_back(std::move(message));
   }
 
   // Sends all of `data`, waiting for the socket as needed. Connection thread only.
@@ -371,6 +381,20 @@ bool Server::Start(std::string* error)
       if (Connection* owner = m_slot_owner[i])
         owner->Enqueue(BuildRumble(on));
     });
+    m_slots[i]->SetSpeakerSink([this, i](u32 sample_rate, u8 volume, std::span<const s16> samples) {
+      std::lock_guard lock(m_mutex);
+      Connection* owner = m_slot_owner[i];
+      if (!owner)
+        return false;
+      const u16 rate = static_cast<u16>(std::min<u32>(sample_rate, 0xFFFF));
+      while (!samples.empty())
+      {
+        const size_t count = std::min(samples.size(), MAX_SPEAKER_SAMPLES);
+        owner->EnqueueDroppable(BuildSpeaker(rate, volume, samples.first(count)));
+        samples = samples.subspan(count);
+      }
+      return true;
+    });
   }
 
   m_running = true;
@@ -399,7 +423,10 @@ void Server::Stop()
   connections.clear();
 
   for (auto& slot : m_slots)
+  {
     slot->SetRumbleSink(nullptr);
+    slot->SetSpeakerSink(nullptr);
+  }
 
   {
     std::lock_guard lock(m_mutex);

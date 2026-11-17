@@ -7,6 +7,7 @@
 #include <array>
 #include <functional>
 #include <mutex>
+#include <span>
 #include <utility>
 
 #include "Common/CommonTypes.h"
@@ -102,6 +103,21 @@ public:
     m_rumble_sink = std::move(sink);
   }
 
+  // Emulation thread: Wii Remote speaker audio, mono, `volume` from 0 to 255. Returns whether a
+  // phone took it; when none did, the caller plays it on the computer as usual.
+  bool PushSpeaker(u32 sample_rate, u8 volume, std::span<const s16> samples)
+  {
+    std::lock_guard lock(m_speaker_mutex);
+    return m_speaker_sink && m_speaker_sink(sample_rate, volume, samples);
+  }
+
+  // Installed and removed by the server. The sink is never called after this returns with nullptr.
+  void SetSpeakerSink(std::function<bool(u32, u8, std::span<const s16>)> sink)
+  {
+    std::lock_guard lock(m_speaker_mutex);
+    m_speaker_sink = std::move(sink);
+  }
+
 private:
   mutable std::mutex m_frame_mutex;
   InputFrame m_frame;
@@ -113,5 +129,8 @@ private:
   mutable std::mutex m_rumble_mutex;
   bool m_rumble = false;
   std::function<void(bool)> m_rumble_sink;
+
+  std::mutex m_speaker_mutex;
+  std::function<bool(u32, u8, std::span<const s16>)> m_speaker_sink;
 };
 }  // namespace ciface::PhoneRemote

@@ -87,4 +87,10 @@ std::vector<u8> BuildPong(u32 nonce);
 std::vector<u8> BuildReplaced();
 // The user freed this slot in Dolphin. The page must not rejoin on its own.
 std::vector<u8> BuildReleased();
+
+// Most samples one Speaker message carries: with its 4-byte header it still fits in one
+// unfragmented WebSocket frame.
+constexpr std::size_t MAX_SPEAKER_SAMPLES = 56;
+// Wii Remote speaker audio: mono samples at `sample_rate` Hz, `volume` from 0 to 255.
+std::vector<u8> BuildSpeaker(u16 sample_rate, u8 volume, std::span<const s16> samples);
 }  // namespace ciface::PhoneRemote

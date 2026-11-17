@@ -21,6 +21,7 @@
 
 #include <qrcodegen.hpp>
 
+#include "AudioCommon/Mixer.h"
 #include "Common/CommonPaths.h"
 #include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
@@ -101,9 +102,21 @@ PhoneRemoteWindow::PhoneRemoteWindow(QWidget* parent) : QDialog(parent)
   for (int i = 0; i < PR::NUM_SLOTS; ++i)
     m_last_states[i] = status.slot_status[i].state;
 
+  // Wii Remote N's speaker plays on the phone in slot N (the mapping ApplyProfile() sets up);
+  // with no phone there the sink declines and the audio stays on the computer.
+  Mixer::SetWiimoteSpeakerSink([](std::size_t wiimote_index, std::span<const s16> samples,
+                                  u32 sample_rate, u8 volume) {
+    return PR::PushSpeakerSamples(static_cast<int>(wiimote_index), samples, sample_rate, volume);
+  });
+
   CreateWidgets();
   ConnectWidgets();
   Refresh();
+}
+
+PhoneRemoteWindow::~PhoneRemoteWindow()
+{
+  Mixer::SetWiimoteSpeakerSink(nullptr);
 }
 
 void PhoneRemoteWindow::CreateWidgets()

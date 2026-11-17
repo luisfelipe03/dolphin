@@ -6,6 +6,8 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <functional>
+#include <span>
 
 #include "AudioCommon/SurroundDecoder.h"
 #include "AudioCommon/WaveFile.h"
@@ -33,6 +35,13 @@ public:
   void PushStreamingSamples(const s16* samples, std::size_t num_samples);
   void PushWiimoteSpeakerSamples(std::size_t wiimote_index, const s16* samples,
                                  std::size_t num_samples, u32 sample_rate_divisor);
+
+  // Somewhere else for a Wii Remote's speaker audio to go (a phone used as that Wii Remote).
+  // Called with the remote's index, mono samples, the sample rate in Hz and the volume (0-255).
+  // Returning true takes the audio, which is then not played on the computer.
+  using WiimoteSpeakerSink = std::function<bool(
+      std::size_t wiimote_index, std::span<const s16> samples, u32 sample_rate, u8 volume)>;
+  static void SetWiimoteSpeakerSink(WiimoteSpeakerSink sink);
   void PushSkylanderPortalSamples(const u8* samples, std::size_t num_samples);
   void PushGBASamples(std::size_t device_number, const s16* samples, std::size_t num_samples);
   void PushAchievementSamples(const s16* samples, std::size_t num_samples);
@@ -177,6 +186,8 @@ private:
       MixerFifo{this, FIXED_SAMPLE_RATE_DIVIDEND / 3000},
       MixerFifo{this, FIXED_SAMPLE_RATE_DIVIDEND / 3000},
   };
+  // Loudest channel of the volume the game set for each Wii Remote speaker (0-255).
+  std::array<std::atomic<u8>, 4> m_wiimote_speaker_volumes{};
   MixerFifo m_skylander_portal_mixer{this, FIXED_SAMPLE_RATE_DIVIDEND / 8000};
   MixerFifo m_achievement_mixer{this, FIXED_SAMPLE_RATE_DIVIDEND / 44100};
 

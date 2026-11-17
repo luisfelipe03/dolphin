@@ -244,3 +244,18 @@ celular em pé para os eixos de um Wii Remote apontado para a TV.
 - **Limites conhecidos:** o Safari entrega ~60 amostras por segundo (um Wii Remote
   real, 100–200) e o celular não sabe a própria posição no espaço — o Wii Remote
   original também não sabia.
+
+## Adendo: som e vibração no celular
+
+- **Som do alto-falante do Wii Remote.** O áudio que o jogo manda para o alto-falante do
+  controle N toca no celular da vaga N. O desvio fica no mixer de áudio do Dolphin
+  (`Mixer::SetWiimoteSpeakerSink`), fora do código do console emulado: o mixer oferece as
+  amostras ao celular e, se houver um celular na vaga, não as toca no computador (como no
+  Wii, o som sai só do controle). Sem celular na vaga, nada muda. Mensagem `0x87`: volume
+  (0–255), taxa em Hz (u16) e até 56 amostras s16 mono. A página reamostra para a taxa do
+  aparelho, agenda com 60 ms de folga e descarta áudio se acumular mais de 0,3 s.
+- **Vibração.** Android usa a API de vibração. O iPhone não oferece vibração a páginas web:
+  lá a vibração vira um zumbido no alto-falante, uma moldura na tela e, onde o sistema
+  permitir, os toques do motor háptico disparados por um controle do tipo interruptor.
+- O som só começa depois do toque em "Entrar" (exigência dos navegadores) e volta com
+  qualquer toque depois de uma interrupção.

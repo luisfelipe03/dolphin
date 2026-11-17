@@ -7,6 +7,8 @@
 #include <bit>
 #include <cmath>
 
+#include "Common/Assert.h"
+
 namespace ciface::PhoneRemote
 {
 namespace
@@ -27,6 +29,7 @@ enum ServerType : u8
   PONG = 0x84,
   REPLACED = 0x85,
   RELEASED = 0x86,
+  SPEAKER = 0x87,
 };
 
 constexpr size_t HELLO_SIZE = 17;
@@ -135,5 +138,20 @@ std::vector<u8> BuildReplaced()
 std::vector<u8> BuildReleased()
 {
   return {RELEASED};
+}
+
+std::vector<u8> BuildSpeaker(u16 sample_rate, u8 volume, std::span<const s16> samples)
+{
+  ASSERT(samples.size() <= MAX_SPEAKER_SAMPLES);
+
+  std::vector<u8> message{SPEAKER, volume, static_cast<u8>(sample_rate),
+                          static_cast<u8>(sample_rate >> 8)};
+  message.reserve(message.size() + samples.size() * 2);
+  for (const s16 sample : samples)
+  {
+    message.push_back(static_cast<u8>(sample));
+    message.push_back(static_cast<u8>(static_cast<u16>(sample) >> 8));
+  }
+  return message;
 }
 }  // namespace ciface::PhoneRemote

@@ -170,6 +170,11 @@ public:
     return status;
   }
 
+  bool PushSpeaker(int slot, std::span<const s16> samples, u32 sample_rate, u8 volume)
+  {
+    return m_slots[slot]->PushSpeaker(sample_rate, volume, samples);
+  }
+
   void ReleaseServerSlot(int slot)
   {
     std::lock_guard lock(m_server_mutex);
@@ -425,6 +430,14 @@ void ReleaseSlot(int slot)
   std::lock_guard lock(s_backend_mutex);
   if (s_backend)
     s_backend->ReleaseServerSlot(slot);
+}
+
+bool PushSpeakerSamples(int slot, std::span<const s16> samples, u32 sample_rate, u8 volume)
+{
+  if (slot < 0 || slot >= NUM_SLOTS)
+    return false;
+  std::lock_guard lock(s_backend_mutex);
+  return s_backend && s_backend->PushSpeaker(slot, samples, sample_rate, volume);
 }
 
 bool IsReachableAddress(std::string_view ip)

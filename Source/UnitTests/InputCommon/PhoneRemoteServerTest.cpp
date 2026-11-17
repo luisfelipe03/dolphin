@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -705,6 +706,34 @@ TEST_F(PhoneRemoteServer, RumbleIsPushedToClient)
   auto client = Join('a');
   m_slots[0]->SetRumble(true);
   EXPECT_EQ(client->ReadBinary(), BuildRumble(true));
+}
+
+// Wii Remote speaker audio goes to the phone that owns the slot, split into messages that fit
+// one WebSocket frame, and is reported as taken so the computer does not play it too.
+TEST_F(PhoneRemoteServer, SpeakerSamplesArePushedToClient)
+{
+  auto client = Join('a');
+
+  std::vector<s16> samples(MAX_SPEAKER_SAMPLES + 4);
+  for (size_t i = 0; i < samples.size(); ++i)
+    samples[i] = static_cast<s16>(i * 100);
+
+  EXPECT_TRUE(m_slots[0]->PushSpeaker(6000, 127, samples));
+  const std::span<const s16> all(samples);
+  EXPECT_EQ(client->ReadBinary(), BuildSpeaker(6000, 127, all.first(MAX_SPEAKER_SAMPLES)));
+  EXPECT_EQ(client->ReadBinary(), BuildSpeaker(6000, 127, all.subspan(MAX_SPEAKER_SAMPLES)));
+}
+
+// With no phone in the slot nobody takes the audio, so the computer plays it as usual.
+TEST_F(PhoneRemoteServer, SpeakerSamplesAreNotTakenWithoutAPhone)
+{
+  const std::array<s16, 4> samples{1, 2, 3, 4};
+  EXPECT_FALSE(m_slots[0]->PushSpeaker(6000, 127, samples));
+
+  auto client = Join('a');
+  client.reset();
+  ASSERT_TRUE(WaitFor([&] { return StateOf(0) == SlotState::Reconnecting; }));
+  EXPECT_FALSE(m_slots[0]->PushSpeaker(6000, 127, samples));
 }
 
 TEST_F(PhoneRemoteServer, ReleaseSlotFreesIt)

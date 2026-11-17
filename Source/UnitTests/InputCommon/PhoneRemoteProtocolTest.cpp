@@ -1,6 +1,7 @@
 // Copyright 2026 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -178,6 +179,18 @@ TEST(PhoneRemoteProtocol, BuildsServerMessages)
   EXPECT_EQ(BuildPong(0xAABBCCDD), (std::vector<u8>{0x84, 0xDD, 0xCC, 0xBB, 0xAA}));
   EXPECT_EQ(BuildReplaced(), (std::vector<u8>{0x85}));
   EXPECT_EQ(BuildReleased(), (std::vector<u8>{0x86}));
+}
+
+// Speaker: type, volume, sample rate (u16 LE), then the samples (s16 LE).
+TEST(PhoneRemoteProtocol, BuildsSpeaker)
+{
+  const std::array<s16, 3> samples{1, -2, 0x1234};
+  EXPECT_EQ(BuildSpeaker(6000, 200, samples),
+            (std::vector<u8>{0x87, 200, 0x70, 0x17, 0x01, 0x00, 0xFE, 0xFF, 0x34, 0x12}));
+
+  // The largest message still fits in one unfragmented WebSocket frame.
+  const std::array<s16, MAX_SPEAKER_SAMPLES> full{};
+  EXPECT_LE(BuildSpeaker(3000, 255, full).size(), 125u);
 }
 
 TEST(PhoneRemoteProtocol, DefaultFrameIsNeutral)

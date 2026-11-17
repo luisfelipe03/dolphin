@@ -331,3 +331,12 @@ body.rotated #pad {
   flex: 1;
   border-radius: 0 0 18px 18px;
 }
+
+/* The game is rumbling: a frame around the screen, for phones that cannot vibrate. */
+body.rumbling::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 5px rgba(255, 255, 255, 0.35);
+}

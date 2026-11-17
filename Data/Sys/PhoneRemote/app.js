@@ -7,7 +7,8 @@ const BUTTONS = {
   Up: 1 << 7, Down: 1 << 8, Left: 1 << 9, Right: 1 << 10, Recenter: 1 << 11,
 };
 const MSG = { HELLO: 0x01, INPUT: 0x02, PING: 0x03, RTT: 0x04 };
-const SERVER = { SLOT: 0x81, FULL: 0x82, RUMBLE: 0x83, PONG: 0x84, REPLACED: 0x85, RELEASED: 0x86 };
+const SERVER = { SLOT: 0x81, FULL: 0x82, RUMBLE: 0x83, PONG: 0x84, REPLACED: 0x85, RELEASED: 0x86,
+  SPEAKER: 0x87 };
 
 const GRAVITY = 9.80665;
 // The server drops a phone that is silent for 2 s; ping often enough that a phone with no
@@ -26,6 +27,16 @@ const DT_MAX_MS = 255 * DT_UNIT_MS;
 const DEFAULT_SAMPLE_MS = 16;
 // No motion event this long after asking for the sensors means there are none.
 const MOTION_CHECK_MS = 1500;
+
+// Speaker audio is scheduled this far ahead, to absorb the network's uneven delivery.
+const SPEAKER_LEAD_S = 0.06;
+// More than this already queued means the phone fell behind: drop audio instead of lagging.
+const SPEAKER_MAX_QUEUED_S = 0.3;
+// iPhone has no vibration for web pages: a rumble there is a buzz on the speaker plus, where
+// the system allows it, the tick a switch control makes, repeated.
+const HAPTIC_TICK_MS = 40;
+const RUMBLE_BUZZ_HZ = 150;
+const RUMBLE_BUZZ_GAIN = 0.35;
 
 const $ = (id) => document.getElementById(id);
 
@@ -200,9 +211,159 @@ function setRtt(ms) {
   el.classList.toggle("slow", ms !== null && ms > SLOW_RTT_MS);
 }
 
+// ---------- Sound and vibration ----------
+
+const audio = {
+  context: null,
+  // Speaker chain: sources -> filter -> gain -> output.
+  filter: null,
+  gain: null,
+  nextTime: 0,
+  rate: 0,
+  resampler: { last: 0, phase: 0 },
+  buzz: null,
+  hapticTimer: null,
+};
+
+// Must run inside a tap: browsers only let sound start from a user gesture.
+function startAudio() {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context)
+    return;
+  try {
+    // Play even with the iPhone's silent switch on, like a game would.
+    if (navigator.audioSession)
+      navigator.audioSession.type = "playback";
+  } catch (e) {
+    // Older systems: the silent switch mutes the speaker sound.
+  }
+  if (!audio.context) {
+    audio.context = new Context({ latencyHint: "interactive" });
+    audio.filter = audio.context.createBiquadFilter();
+    audio.filter.type = "lowpass";
+    audio.gain = audio.context.createGain();
+    audio.filter.connect(audio.gain);
+    audio.gain.connect(audio.context.destination);
+  }
+  audio.context.resume();
+}
+
+// Speaker message: type, volume (0-255), sample rate (u16), then s16 samples. Returns
+// { rate, volume (0-1), samples (Float32Array, -1..1) } or null.
+function parseSpeaker(view) {
+  const count = (view.byteLength - 4) >> 1;
+  const rate = view.byteLength >= 4 ? view.getUint16(2, true) : 0;
+  if (count <= 0 || rate === 0)
+    return null;
+  const samples = new Float32Array(count);
+  for (let i = 0; i < count; i++)
+    samples[i] = view.getInt16(4 + 2 * i, true) / 32768;
+  return { rate, volume: view.getUint8(1) / 255, samples };
+}
+
+// Converts `input` from `inRate` to `outRate` by linear interpolation. `st` carries the last
+// sample and the fractional position from one chunk to the next, so consecutive chunks join
+// without clicks or drift.
+function resampleSpeaker(input, inRate, outRate, st) {
+  const step = inRate / outRate;
+  const out = [];
+  let pos = st.phase;
+  for (; pos < input.length; pos += step) {
+    const i = Math.floor(pos);
+    const before = i === 0 ? st.last : input[i - 1];
+    out.push(before + (input[i] - before) * (pos - i));
+  }
+  st.phase = pos - input.length;
+  st.last = input[input.length - 1];
+  return Float32Array.from(out);
+}
+
+function playSpeaker(view) {
+  const context = audio.context;
+  const message = parseSpeaker(view);
+  if (!context || !message || context.state !== "running")
+    return;
+
+  const now = context.currentTime;
+  if (audio.nextTime - now > SPEAKER_MAX_QUEUED_S)
+    return;
+  // Start of a sound (or the queue ran dry): begin a little ahead, from a clean slate.
+  if (audio.nextTime < now || message.rate !== audio.rate) {
+    audio.nextTime = Math.max(audio.nextTime, now + SPEAKER_LEAD_S);
+    audio.rate = message.rate;
+    audio.resampler = { last: 0, phase: 0 };
+    // Nothing above half the original rate is real signal, only interpolation noise.
+    audio.filter.frequency.value = message.rate / 2;
+  }
+
+  const samples = resampleSpeaker(message.samples, message.rate, context.sampleRate,
+                                  audio.resampler);
+  if (samples.length === 0)
+    return;
+  const buffer = context.createBuffer(1, samples.length, context.sampleRate);
+  buffer.getChannelData(0).set(samples);
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audio.filter);
+  audio.gain.gain.setValueAtTime(message.volume, audio.nextTime);
+  source.start(audio.nextTime);
+  audio.nextTime += samples.length / context.sampleRate;
+}
+
+// One light tick of the haptic engine, through the only door Safari leaves open: toggling a
+// switch control. Does nothing where that is not supported.
+function hapticTick() {
+  const label = document.createElement("label");
+  label.ariaHidden = "true";
+  label.style.display = "none";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.setAttribute("switch", "");
+  label.appendChild(input);
+  document.head.appendChild(label);
+  label.click();
+  document.head.removeChild(label);
+}
+
+function setRumble(on) {
+  document.body.classList.toggle("rumbling", on);
+
+  if (navigator.vibrate) {
+    navigator.vibrate(on ? 10000 : 0);
+    return;
+  }
+
+  // No vibration API (iPhone).
+  if (on && !audio.hapticTimer) {
+    hapticTick();
+    audio.hapticTimer = setInterval(hapticTick, HAPTIC_TICK_MS);
+  } else if (!on && audio.hapticTimer) {
+    clearInterval(audio.hapticTimer);
+    audio.hapticTimer = null;
+  }
+
+  const context = audio.context;
+  if (!context)
+    return;
+  if (on && !audio.buzz) {
+    const oscillator = context.createOscillator();
+    oscillator.type = "sawtooth";
+    oscillator.frequency.value = RUMBLE_BUZZ_HZ;
+    const gain = context.createGain();
+    gain.gain.value = RUMBLE_BUZZ_GAIN;
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    audio.buzz = { oscillator, gain };
+  } else if (!on && audio.buzz) {
+    audio.buzz.oscillator.stop();
+    audio.buzz.gain.disconnect();
+    audio.buzz = null;
+  }
+}
+
 function stopVibration() {
-  if (navigator.vibrate)
-    navigator.vibrate(0);
+  setRumble(false);
 }
 
 // ---------- Connection ----------
@@ -277,8 +438,10 @@ function handleMessage(view) {
     stop("O Dolphin liberou este controle.", true);
     break;
   case SERVER.RUMBLE:
-    if (navigator.vibrate)
-      navigator.vibrate(view.getUint8(1) ? 10000 : 0);
+    setRumble(view.getUint8(1) !== 0);
+    break;
+  case SERVER.SPEAKER:
+    playSpeaker(view);
     break;
   case SERVER.PONG: {
     const nonce = view.getUint32(1, true);
@@ -531,6 +694,8 @@ function onVisibilityChange() {
 
 async function enter() {
   $("enter").disabled = true;
+  // First, while still inside the tap.
+  startAudio();
   const motion = await enableMotion();
   keepAwake();
 
@@ -562,6 +727,14 @@ function main() {
   $("enter").addEventListener("click", enter);
   $("overlay-action").addEventListener("click", rejoin);
   document.addEventListener("visibilitychange", onVisibilityChange);
+  // The system suspends the sound when the page goes to the background or a call comes in;
+  // any touch brings it back.
+  const resumeAudio = () => {
+    if (audio.context && audio.context.state !== "running")
+      audio.context.resume();
+  };
+  document.addEventListener("pointerdown", resumeAudio, true);
+  document.addEventListener("touchend", resumeAudio, true);
 }
 
 main();
