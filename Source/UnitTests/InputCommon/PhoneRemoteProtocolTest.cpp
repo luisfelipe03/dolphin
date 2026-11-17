@@ -131,6 +131,22 @@ TEST(PhoneRemoteProtocol, ParsesPingAndRtt)
   EXPECT_EQ(std::get<Rtt>(*rtt_msg).ms, 37);
 }
 
+// Settings chosen on the phone: pointer sensitivity in percent, kept within sane bounds.
+TEST(PhoneRemoteProtocol, ParsesSettings)
+{
+  const auto msg = ParseClientMessage(std::vector<u8>{0x05, 60});
+  ASSERT_TRUE(msg.has_value());
+  ASSERT_TRUE(std::holds_alternative<Settings>(*msg));
+  EXPECT_EQ(std::get<Settings>(*msg).pointer_sensitivity, 60);
+
+  EXPECT_EQ(std::get<Settings>(*ParseClientMessage(std::vector<u8>{0x05, 0})).pointer_sensitivity,
+            MIN_POINTER_SENSITIVITY);
+  EXPECT_EQ(std::get<Settings>(*ParseClientMessage(std::vector<u8>{0x05, 255})).pointer_sensitivity,
+            MAX_POINTER_SENSITIVITY);
+  EXPECT_FALSE(ParseClientMessage(std::vector<u8>{0x05}).has_value());
+  EXPECT_FALSE(ParseClientMessage(std::vector<u8>{0x05, 60, 0}).has_value());
+}
+
 TEST(PhoneRemoteProtocol, RejectsWrongSize)
 {
   auto input = MakeInput(0, {0, 0, 0, 0, 0, 0});

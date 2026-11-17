@@ -1,12 +1,14 @@
 // Copyright 2026 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "Common/MathUtil.h"
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/SlotIO.h"
@@ -96,6 +98,37 @@ TEST(PhoneRemoteDevice, TravelBecomesPushAndPull)
   device.UpdateInput();
   EXPECT_EQ(State(device, "Push"), 0.0);
   EXPECT_EQ(State(device, "Pull"), 0.0);
+}
+
+// Pointer sensitivity changes how much the pointer moves per degree of rotation: the camera's
+// field of view widens (in tangent, so it is exact at the centre of the screen) and the yaw
+// range grows so the screen edges stay reachable.
+TEST(PhoneRemotePointer, SensitivityScalesTheCameraAndTheYawRange)
+{
+  const auto half_tan = [](double degrees) {
+    return std::tan(MathUtil::DegreesToRadians(degrees / 2));
+  };
+
+  const PointerTuning same = GetPointerTuning(100, 42, 31.5, 25);
+  EXPECT_NEAR(same.fov_x, 42, 1e-9);
+  EXPECT_NEAR(same.fov_y, 31.5, 1e-9);
+  EXPECT_NEAR(same.total_yaw, 25, 1e-9);
+
+  // Half the sensitivity: twice the rotation for the same pointer movement.
+  const PointerTuning fine = GetPointerTuning(50, 42, 31.5, 25);
+  EXPECT_NEAR(half_tan(fine.fov_x), 2 * half_tan(42), 1e-9);
+  EXPECT_NEAR(half_tan(fine.fov_y), 2 * half_tan(31.5), 1e-9);
+  EXPECT_NEAR(fine.total_yaw, 50, 1e-9);
+
+  // Double: half the rotation. The yaw range is not narrowed.
+  const PointerTuning fast = GetPointerTuning(200, 42, 31.5, 25);
+  EXPECT_NEAR(half_tan(fast.fov_x), half_tan(42) / 2, 1e-9);
+  EXPECT_NEAR(fast.total_yaw, 25, 1e-9);
+
+  // Out-of-range values are brought back into range rather than trusted.
+  EXPECT_NEAR(GetPointerTuning(0, 42, 31.5, 25).fov_x,
+              GetPointerTuning(MIN_POINTER_SENSITIVITY, 42, 31.5, 25).fov_x, 1e-9);
+  EXPECT_LT(GetPointerTuning(MIN_POINTER_SENSITIVITY, 42, 31.5, 25).fov_x, 180);
 }
 
 TEST(PhoneRemoteDevice, ExposesAllControls)

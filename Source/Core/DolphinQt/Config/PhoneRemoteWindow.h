@@ -8,6 +8,7 @@
 
 #include <QDialog>
 
+#include "Common/CommonTypes.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/SlotManager.h"
 
 class QComboBox;
@@ -45,6 +46,8 @@ private:
   void UpdateQrCode(const std::string& url);
   // Maps the emulated Wii Remote for `slot` to that slot's phone using the bundled profile.
   void ApplyProfile(int slot);
+  // Sets the gyro pointer of the Wii Remote for `slot` to the sensitivity its phone chose.
+  void ApplyPointerSensitivity(int slot, u8 percent);
   void ShowError(const QString& text);
 
   QComboBox* m_address;
@@ -59,4 +62,6 @@ private:
   std::string m_shown_url;
   bool m_was_running = false;
   std::array<ciface::PhoneRemote::SlotState, ciface::PhoneRemote::NUM_SLOTS> m_last_states{};
+  // Pointer sensitivity last applied per slot, in percent. 0 = none yet.
+  std::array<u8, ciface::PhoneRemote::NUM_SLOTS> m_applied_sensitivity{};
 };

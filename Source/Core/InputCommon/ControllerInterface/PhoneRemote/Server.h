@@ -19,6 +19,7 @@
 
 #include "Common/CommonTypes.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/Certificate.h"
+#include "InputCommon/ControllerInterface/PhoneRemote/Protocol.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/SlotIO.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/SlotManager.h"
 
@@ -28,6 +29,8 @@ struct SlotStatus
 {
   SlotState state = SlotState::Free;
   u16 rtt_ms = 0;
+  // Percent, as chosen on the phone.
+  u8 pointer_sensitivity = DEFAULT_POINTER_SENSITIVITY;
 };
 
 struct ServerConfig
@@ -118,6 +121,7 @@ private:
   SlotManager m_manager;
   std::array<Connection*, NUM_SLOTS> m_slot_owner{};
   std::array<u16, NUM_SLOTS> m_rtt{};
+  std::array<u8, NUM_SLOTS> m_pointer_sensitivity;
   std::list<std::unique_ptr<Connection>> m_connections;
   int m_next_connection_id = 0;
 };

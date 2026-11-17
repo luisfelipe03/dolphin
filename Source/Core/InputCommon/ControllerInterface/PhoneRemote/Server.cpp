@@ -309,6 +309,7 @@ Server::Server(ServerConfig config, std::array<std::shared_ptr<SlotIO>, NUM_SLOT
     : m_config(std::move(config)), m_slots(std::move(slots)),
       m_on_slot_change(std::move(on_slot_change))
 {
+  m_pointer_sensitivity.fill(DEFAULT_POINTER_SENSITIVITY);
 }
 
 Server::~Server()
@@ -433,6 +434,7 @@ void Server::Stop()
     m_manager.ReleaseAll();
     m_slot_owner = {};
     m_rtt = {};
+    m_pointer_sensitivity.fill(DEFAULT_POINTER_SENSITIVITY);
   }
   for (auto& slot : m_slots)
     slot->SetNeutral();
@@ -450,7 +452,7 @@ std::array<SlotStatus, NUM_SLOTS> Server::GetStatus() const
   std::lock_guard lock(m_mutex);
   std::array<SlotStatus, NUM_SLOTS> status;
   for (int i = 0; i < NUM_SLOTS; ++i)
-    status[i] = {m_manager.GetState(i), m_rtt[i]};
+    status[i] = {m_manager.GetState(i), m_rtt[i], m_pointer_sensitivity[i]};
   return status;
 }
 
@@ -466,6 +468,7 @@ void Server::ReleaseSlot(int slot)
     previous = m_manager.GetState(slot);
     m_manager.Release(slot);
     m_rtt[slot] = 0;
+    m_pointer_sensitivity[slot] = DEFAULT_POINTER_SENSITIVITY;
   }
   m_slots[slot]->SetNeutral();
   if (previous != SlotState::Free)
@@ -766,6 +769,14 @@ void Server::RunWebSocket(Connection* connection, Clock::time_point hello_deadli
               std::lock_guard lock(m_mutex);
               if (m_slot_owner[connection->slot] == connection)
                 m_rtt[connection->slot] = m.ms;
+            }
+            else if constexpr (std::is_same_v<T, Settings>)
+            {
+              if (!joined)
+                return;
+              std::lock_guard lock(m_mutex);
+              if (m_slot_owner[connection->slot] == connection)
+                m_pointer_sensitivity[connection->slot] = m.pointer_sensitivity;
             }
           },
           *message);

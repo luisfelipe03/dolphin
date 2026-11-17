@@ -80,7 +80,18 @@ struct Rtt
   u16 ms;
 };
 
-using ClientMessage = std::variant<Hello, InputFrame, Ping, Rtt>;
+// Pointer sensitivity in percent: 100 is the Wii's own, lower needs more movement (finer aim).
+constexpr u8 MIN_POINTER_SENSITIVITY = 30;
+constexpr u8 DEFAULT_POINTER_SENSITIVITY = 100;
+constexpr u8 MAX_POINTER_SENSITIVITY = 200;
+
+// What the player chose in the page's settings panel that Dolphin has to apply.
+struct Settings
+{
+  u8 pointer_sensitivity = DEFAULT_POINTER_SENSITIVITY;
+};
+
+using ClientMessage = std::variant<Hello, InputFrame, Ping, Rtt, Settings>;
 
 // Returns nullopt for an unknown type, a wrong size or a non-finite value.
 std::optional<ClientMessage> ParseClientMessage(std::span<const u8> payload);

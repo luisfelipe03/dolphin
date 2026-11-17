@@ -19,6 +19,7 @@
 #include "Common/CommonPaths.h"
 #include "Common/FileUtil.h"
 #include "Common/Logging/Log.h"
+#include "Common/MathUtil.h"
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/Certificate.h"
 
@@ -454,6 +455,20 @@ void ReleaseSlot(int slot)
   std::lock_guard lock(s_backend_mutex);
   if (s_backend)
     s_backend->ReleaseServerSlot(slot);
+}
+
+PointerTuning GetPointerTuning(u8 sensitivity_percent, double default_fov_x, double default_fov_y,
+                               double default_total_yaw)
+{
+  const double scale =
+      100.0 / std::clamp(sensitivity_percent, MIN_POINTER_SENSITIVITY, MAX_POINTER_SENSITIVITY);
+  // The pointer's position on screen goes with the tangent of the angle over the tangent of
+  // half the field of view, so that is what has to scale.
+  const auto widen = [scale](double fov) {
+    const double half = MathUtil::DegreesToRadians(fov / 2);
+    return MathUtil::RadiansToDegrees(2 * std::atan(std::tan(half) * scale));
+  };
+  return {widen(default_fov_x), widen(default_fov_y), default_total_yaw * std::max(scale, 1.0)};
 }
 
 bool PushSpeakerSamples(int slot, std::span<const s16> samples, u32 sample_rate, u8 volume)

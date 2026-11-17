@@ -19,6 +19,7 @@ enum ClientType : u8
   INPUT = 0x02,
   PING = 0x03,
   RTT = 0x04,
+  SETTINGS = 0x05,
 };
 
 enum ServerType : u8
@@ -36,6 +37,7 @@ constexpr size_t HELLO_SIZE = 17;
 constexpr size_t INPUT_SIZE = 32;
 constexpr size_t PING_SIZE = 5;
 constexpr size_t RTT_SIZE = 3;
+constexpr size_t SETTINGS_SIZE = 2;
 
 u16 ReadU16(std::span<const u8> data, size_t offset)
 {
@@ -106,6 +108,10 @@ std::optional<ClientMessage> ParseClientMessage(std::span<const u8> payload)
     if (payload.size() != RTT_SIZE)
       return std::nullopt;
     return Rtt{ReadU16(payload, 1)};
+  case SETTINGS:
+    if (payload.size() != SETTINGS_SIZE)
+      return std::nullopt;
+    return Settings{std::clamp(payload[1], MIN_POINTER_SENSITIVITY, MAX_POINTER_SENSITIVITY)};
   default:
     return std::nullopt;
   }

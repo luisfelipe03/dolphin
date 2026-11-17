@@ -82,6 +82,18 @@ bool Start(u16 port, std::string* error);
 void Stop();
 Status GetStatus();
 void ReleaseSlot(int slot);
+// Settings of the emulated Wii Remote's gyro pointer, in degrees.
+struct PointerTuning
+{
+  double fov_x;
+  double fov_y;
+  double total_yaw;
+};
+// The tuning for a pointer sensitivity in percent, given the defaults (what 100% means). Lower
+// sensitivity = the pointer moves less for the same rotation, for finer aim.
+PointerTuning GetPointerTuning(u8 sensitivity_percent, double default_fov_x, double default_fov_y,
+                               double default_total_yaw);
+
 // Travel that makes the "Push" / "Pull" inputs read 1: a short, comfortable arm movement.
 constexpr float TRAVEL_RANGE = 0.15f;
 

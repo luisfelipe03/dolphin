@@ -274,3 +274,15 @@ O dispositivo expõe `Push` e `Pull` (0 a 1, cheio em 15 cm) e o perfil os liga 
 
 Ajustes no celular: botão ⚙ abre um painel com liga/desliga da vibração e volume do som do
 controle; a vibração simulada (iPhone) começa desligada.
+
+## Adendo: sensibilidade nos ajustes do celular
+
+O painel ⚙ ganhou dois ajustes, salvos no aparelho, em passos de 10 %:
+
+- **Sensibilidade da mira (30 %–200 %).** A página envia o valor ao Dolphin (mensagem `0x05`)
+  ao entrar e a cada mudança. A janela aplica ao ponteiro por giroscópio do Wii Remote daquela
+  vaga, alargando o campo de visão da câmera emulada (em tangente) e o alcance de giro, sem
+  alterar os dados do giroscópio que os jogos de MotionPlus leem. Vale só enquanto o Wii
+  Remote está mapeado para o celular e fora do netplay; não é gravado na configuração.
+- **Sensibilidade do puxão (50 %–200 %).** Escala, na própria página, o deslocamento
+  frente/trás enviado.

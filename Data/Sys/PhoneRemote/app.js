@@ -6,7 +6,7 @@ const BUTTONS = {
   A: 1 << 0, B: 1 << 1, One: 1 << 2, Two: 1 << 3, Minus: 1 << 4, Plus: 1 << 5, Home: 1 << 6,
   Up: 1 << 7, Down: 1 << 8, Left: 1 << 9, Right: 1 << 10, Recenter: 1 << 11,
 };
-const MSG = { HELLO: 0x01, INPUT: 0x02, PING: 0x03, RTT: 0x04 };
+const MSG = { HELLO: 0x01, INPUT: 0x02, PING: 0x03, RTT: 0x04, SETTINGS: 0x05 };
 const SERVER = { SLOT: 0x81, FULL: 0x82, RUMBLE: 0x83, PONG: 0x84, REPLACED: 0x85, RELEASED: 0x86,
   SPEAKER: 0x87 };
 
@@ -165,8 +165,13 @@ function buildInput(sampleMs) {
   [m.up, m.left, m.forward, m.pitchUp, m.rollLeft, m.yawLeft].forEach((v, i) =>
     view.setFloat32(4 + 4 * i, Number.isFinite(v) ? v : 0, true)
   );
-  view.setFloat32(28, state.travel.x, true);
+  // Pull sensitivity: how much hand movement counts as a full pull or push.
+  view.setFloat32(28, state.travel.x * state.settings.pull / 100, true);
   return view.buffer;
+}
+
+function buildSettings() {
+  return new Uint8Array([MSG.SETTINGS, state.settings.pointer]).buffer;
 }
 
 function buildPing(nonce) {
@@ -228,17 +233,27 @@ function setRtt(ms) {
 
 const VOLUME_MAX = 2;
 const VOLUME_STEP = 0.1;
+// Sensitivities are percentages, changed 10 at a time. 100 is the Wii's own behaviour.
+const POINTER_MIN = 30;
+const POINTER_MAX = 200;
+const PULL_MIN = 50;
+const PULL_MAX = 200;
+const PERCENT_STEP = 10;
 
 // Saved settings, or the defaults: real vibration starts on, the simulated one (phones with no
 // vibration for web pages, i.e. iPhone) starts off.
 function parseSettings(raw, canVibrate) {
-  const settings = { rumble: canVibrate, volume: 1 };
+  const settings = { rumble: canVibrate, volume: 1, pointer: 100, pull: 100 };
   try {
     const saved = JSON.parse(raw);
     if (saved && typeof saved.rumble === "boolean")
       settings.rumble = saved.rumble;
     if (saved && Number.isFinite(saved.volume))
       settings.volume = Math.min(Math.max(saved.volume, 0), VOLUME_MAX);
+    if (saved && Number.isFinite(saved.pointer))
+      settings.pointer = Math.min(Math.max(Math.round(saved.pointer), POINTER_MIN), POINTER_MAX);
+    if (saved && Number.isFinite(saved.pull))
+      settings.pull = Math.min(Math.max(Math.round(saved.pull), PULL_MIN), PULL_MAX);
   } catch (e) {
     // Nothing saved, or not valid: defaults.
   }
@@ -248,6 +263,11 @@ function parseSettings(raw, canVibrate) {
 function stepVolume(volume, direction) {
   const steps = Math.round(volume / VOLUME_STEP) + direction;
   return Math.min(Math.max(Math.round(steps * VOLUME_STEP * 100) / 100, 0), VOLUME_MAX);
+}
+
+function stepPercent(value, direction, min, max) {
+  const next = (Math.round(value / PERCENT_STEP) + direction) * PERCENT_STEP;
+  return Math.min(Math.max(next, min), max);
 }
 
 function canVibrate() {
@@ -278,6 +298,8 @@ function showSettings() {
   $("rumble-toggle").textContent = settings.rumble ? "Ligada" : "Desligada";
   $("rumble-toggle").classList.toggle("on", settings.rumble);
   $("volume-value").textContent = Math.round(settings.volume * 100) + "%";
+  $("pointer-value").textContent = settings.pointer + "%";
+  $("pull-value").textContent = settings.pull + "%";
 }
 
 function applySettings() {
@@ -285,6 +307,9 @@ function applySettings() {
     audio.master.gain.value = state.settings.volume;
   // Takes effect at once, also in the middle of a rumble.
   setRumble(state.rumbleWanted);
+  // The pointer sensitivity is applied by Dolphin, not here.
+  if (state.joined)
+    send(buildSettings());
   saveSettings();
   showSettings();
 }
@@ -309,6 +334,16 @@ function setupSettings() {
     state.settings.volume = stepVolume(state.settings.volume, 1);
     applySettings();
   });
+  const stepper = (id, key, direction, min, max) => {
+    $(id).addEventListener("click", () => {
+      state.settings[key] = stepPercent(state.settings[key], direction, min, max);
+      applySettings();
+    });
+  };
+  stepper("pointer-down", "pointer", -1, POINTER_MIN, POINTER_MAX);
+  stepper("pointer-up", "pointer", 1, POINTER_MIN, POINTER_MAX);
+  stepper("pull-down", "pull", -1, PULL_MIN, PULL_MAX);
+  stepper("pull-up", "pull", 1, PULL_MIN, PULL_MAX);
 }
 
 // ---------- Sound and vibration ----------
@@ -533,6 +568,7 @@ function handleMessage(view) {
     state.joined = true;
     setSlot(view.getUint8(1));
     hideOverlay();
+    send(buildSettings());
     sendInput();
     break;
   case SERVER.FULL:

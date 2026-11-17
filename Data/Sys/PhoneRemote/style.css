@@ -351,8 +351,10 @@ body.rumbling::after {
   width: min(100%, 360px);
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 20px;
+  gap: 12px;
+  padding: 16px 20px;
+  max-height: 100%;
+  overflow: auto;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
@@ -396,7 +398,7 @@ body.rumbling::after {
   gap: 8px;
 }
 
-#volume-value {
+.stepper .value {
   min-width: 52px;
   text-align: center;
   font-variant-numeric: tabular-nums;

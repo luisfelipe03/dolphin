@@ -589,6 +589,20 @@ TEST_F(PhoneRemoteServer, RttIsReportedInStatus)
   EXPECT_TRUE(WaitFor([&] { return m_server->GetStatus()[0].rtt_ms == 37; }));
 }
 
+// The pointer sensitivity a phone chose shows up in its slot's status, and a slot that is freed
+// goes back to the default.
+TEST_F(PhoneRemoteServer, PointerSensitivityIsReportedInStatus)
+{
+  EXPECT_EQ(m_server->GetStatus()[0].pointer_sensitivity, DEFAULT_POINTER_SENSITIVITY);
+
+  auto client = Join('a');
+  ASSERT_TRUE(client->SendBinary(std::vector<u8>{0x05, 60}));
+  EXPECT_TRUE(WaitFor([&] { return m_server->GetStatus()[0].pointer_sensitivity == 60; }));
+
+  m_server->ReleaseSlot(0);
+  EXPECT_EQ(m_server->GetStatus()[0].pointer_sensitivity, DEFAULT_POINTER_SENSITIVITY);
+}
+
 TEST_F(PhoneRemoteServer, FifthClientGetsFull)
 {
   std::vector<std::unique_ptr<TestClient>> clients;

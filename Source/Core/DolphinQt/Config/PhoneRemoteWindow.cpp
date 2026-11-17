@@ -4,6 +4,7 @@
 #include "DolphinQt/Config/PhoneRemoteWindow.h"
 
 #include <algorithm>
+#include <string_view>
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -30,10 +31,13 @@
 #include "Core/Config/WiimoteSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/HW/Wiimote.h"
+#include "Core/HW/WiimoteEmu/WiimoteEmu.h"
 #include "Core/NetPlayProto.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 #include "DolphinQt/Settings.h"
+#include "InputCommon/ControllerEmu/ControlGroup/ControlGroup.h"
 #include "InputCommon/ControllerEmu/ControllerEmu.h"
+#include "InputCommon/ControllerEmu/Setting/NumericSetting.h"
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "InputCommon/ControllerInterface/PhoneRemote/PhoneRemote.h"
 #include "InputCommon/InputConfig.h"
@@ -282,6 +286,17 @@ void PhoneRemoteWindow::Refresh()
     if (m_last_states[i] == PR::SlotState::Free && slot.state != PR::SlotState::Free)
       ApplyProfile(i);
     m_last_states[i] = slot.state;
+
+    // The phone's own setting, applied when it arrives and whenever the player changes it.
+    if (slot.state == PR::SlotState::Free)
+    {
+      m_applied_sensitivity[i] = 0;
+    }
+    else if (slot.pointer_sensitivity != m_applied_sensitivity[i])
+    {
+      ApplyPointerSensitivity(i, slot.pointer_sensitivity);
+      m_applied_sensitivity[i] = slot.pointer_sensitivity;
+    }
   }
 }
 
@@ -300,6 +315,9 @@ void PhoneRemoteWindow::UpdateQrCode(const std::string& url)
 
 void PhoneRemoteWindow::ApplyProfile(int slot)
 {
+  // Loading the profile puts the pointer settings back to their defaults.
+  m_applied_sensitivity[slot] = 0;
+
   Common::IniFile ini;
   const std::string path =
       File::GetSysDirectory() + "Profiles" DIR_SEP "Wiimote" DIR_SEP + std::string(PROFILE_FILE);
@@ -358,6 +376,43 @@ void PhoneRemoteWindow::ApplyProfile(int slot)
     }
     SConfig::GetInstance().SaveSettings();
   }
+}
+
+void PhoneRemoteWindow::ApplyPointerSensitivity(int slot, u8 percent)
+{
+  // Only a Wii Remote that is mapped to this slot's phone, and never during netplay.
+  if (NetPlay::IsNetPlayRunning())
+    return;
+  auto* controller = Wiimote::GetConfig()->GetController(slot);
+  if (controller->GetDefaultDevice().ToString() != PR::GetDeviceQualifiedName(slot))
+    return;
+
+  ControllerEmu::NumericSetting<double>* fov_x = nullptr;
+  ControllerEmu::NumericSetting<double>* fov_y = nullptr;
+  ControllerEmu::NumericSetting<double>* total_yaw = nullptr;
+  auto* group = Wiimote::GetWiimoteGroup(slot, WiimoteEmu::WiimoteGroup::IMUPoint);
+  for (const auto& setting : group->numeric_settings)
+  {
+    if (setting->GetType() != ControllerEmu::SettingType::Double)
+      continue;
+    auto* value = static_cast<ControllerEmu::NumericSetting<double>*>(setting.get());
+    const std::string_view name = setting->GetININame();
+    if (name == "Horizontal FOV")
+      fov_x = value;
+    else if (name == "Vertical FOV")
+      fov_y = value;
+    else if (name == "Total Yaw")
+      total_yaw = value;
+  }
+  if (!fov_x || !fov_y || !total_yaw)
+    return;
+
+  const PR::PointerTuning tuning = PR::GetPointerTuning(
+      percent, fov_x->GetDefaultValue(), fov_y->GetDefaultValue(), total_yaw->GetDefaultValue());
+  const auto lock = ControllerEmu::EmulatedController::GetStateLock();
+  fov_x->SetValue(tuning.fov_x);
+  fov_y->SetValue(tuning.fov_y);
+  total_yaw->SetValue(tuning.total_yaw);
 }
 
 void PhoneRemoteWindow::RefreshAddresses()
