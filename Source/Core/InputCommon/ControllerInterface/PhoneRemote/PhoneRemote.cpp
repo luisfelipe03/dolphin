@@ -64,6 +64,27 @@ private:
   const ControlState m_sign;
 };
 
+// Forward (sign +1) or backward (sign -1) travel as a 0..1 input.
+class TravelInput final : public Core::Device::Input
+{
+public:
+  TravelInput(const char* name, const Device& device, ControlState sign)
+      : m_name(name), m_device(device), m_sign(sign)
+  {
+  }
+  std::string GetName() const override { return m_name; }
+  ControlState GetState() const override
+  {
+    return std::clamp(m_sign * m_device.GetState().travel_forward / TRAVEL_RANGE, 0.0, 1.0);
+  }
+  bool IsDetectable() const override { return false; }
+
+private:
+  const char* const m_name;
+  const Device& m_device;
+  const ControlState m_sign;
+};
+
 class MotorOutput final : public Core::Device::Output
 {
 public:
@@ -262,6 +283,9 @@ Device::Device(int slot, std::shared_ptr<SlotIO> io) : m_slot(slot), m_io(std::m
   AddInput(new MotionInput("Gyro Roll Right", *this, &InputFrame::gyro_roll_left, -1));
   AddInput(new MotionInput("Gyro Yaw Left", *this, &InputFrame::gyro_yaw_left, 1));
   AddInput(new MotionInput("Gyro Yaw Right", *this, &InputFrame::gyro_yaw_left, -1));
+
+  AddInput(new TravelInput("Push", *this, 1));
+  AddInput(new TravelInput("Pull", *this, -1));
 
   AddOutput(new MotorOutput(*m_io));
 }

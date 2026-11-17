@@ -82,6 +82,9 @@ bool Start(u16 port, std::string* error);
 void Stop();
 Status GetStatus();
 void ReleaseSlot(int slot);
+// Travel that makes the "Push" / "Pull" inputs read 1: a short, comfortable arm movement.
+constexpr float TRAVEL_RANGE = 0.15f;
+
 // Sends Wii Remote speaker audio (mono, `volume` from 0 to 255) to the phone in `slot`. Returns
 // false when there is no phone there, so the caller can play the audio on the computer instead.
 bool PushSpeakerSamples(int slot, std::span<const s16> samples, u32 sample_rate, u8 volume);

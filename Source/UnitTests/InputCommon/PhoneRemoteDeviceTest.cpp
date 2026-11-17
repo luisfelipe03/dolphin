@@ -40,6 +40,8 @@ const std::vector<std::string> INPUT_NAMES{
     "Gyro Roll Right",
     "Gyro Yaw Left",
     "Gyro Yaw Right",
+    "Push",
+    "Pull",
 };
 
 constexpr double SAMPLE_DT = 0.016;
@@ -68,6 +70,32 @@ TEST(PhoneRemoteDevice, NameAndSource)
   EXPECT_EQ(device.GetName(), "Phone 3");
   EXPECT_EQ(device.GetSource(), "PhoneRemote");
   EXPECT_EQ(device.GetPreferredId(), 0);
+}
+
+// How far the phone moved forward or back becomes two 0..1 inputs, full at TRAVEL_RANGE.
+TEST(PhoneRemoteDevice, TravelBecomesPushAndPull)
+{
+  auto io = std::make_shared<SlotIO>();
+  Device device(0, io);
+
+  InputFrame frame;
+  frame.travel_forward = -TRAVEL_RANGE / 2;
+  io->SetFrame(frame);
+  device.UpdateInput();
+  EXPECT_NEAR(State(device, "Pull"), 0.5, 1e-6);
+  EXPECT_EQ(State(device, "Push"), 0.0);
+
+  frame.travel_forward = TRAVEL_RANGE * 3;
+  io->SetFrame(frame);
+  device.UpdateInput();
+  EXPECT_EQ(State(device, "Push"), 1.0);
+  EXPECT_EQ(State(device, "Pull"), 0.0);
+
+  // A phone that left: no travel.
+  io->SetNeutral();
+  device.UpdateInput();
+  EXPECT_EQ(State(device, "Push"), 0.0);
+  EXPECT_EQ(State(device, "Pull"), 0.0);
 }
 
 TEST(PhoneRemoteDevice, ExposesAllControls)

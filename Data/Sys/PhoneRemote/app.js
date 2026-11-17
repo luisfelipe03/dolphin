@@ -38,6 +38,14 @@ const HAPTIC_TICK_MS = 40;
 const RUMBLE_BUZZ_HZ = 150;
 const RUMBLE_BUZZ_GAIN = 0.35;
 
+// Forward/backward travel estimate (see updateTravel). Seconds, m/s^2 and metres.
+const TRAVEL_BIAS_TAU = 2;
+const TRAVEL_NOISE = 0.2;
+const TRAVEL_SPEED_TAU = 0.8;
+const TRAVEL_TAU = 1.2;
+const TRAVEL_LIMIT = 0.6;
+const TRAVEL_MAX_DT = 0.1;
+
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -53,6 +61,7 @@ const state = {
   // pointerId -> mask of the button(s) under that finger.
   pointers: new Map(),
   motion: { up: GRAVITY, left: 0, forward: 0, pitchUp: 0, rollLeft: 0, yawLeft: 0 },
+  travel: { bias: 0, speed: 0, x: 0 },
   motionSeen: false,
   lastMotionTime: null,
   reconnectDelay: RECONNECT_MIN_MS,
@@ -148,7 +157,7 @@ function buildHello() {
 // `sampleMs` is how long the motion values cover. Zero for a frame that only reports a button
 // change: it repeats the last motion values, which Dolphin must not count as new motion.
 function buildInput(sampleMs) {
-  const view = new DataView(new ArrayBuffer(28));
+  const view = new DataView(new ArrayBuffer(32));
   const m = state.motion;
   view.setUint8(0, MSG.INPUT);
   view.setUint8(1, Math.max(0, Math.min(255, Math.round(sampleMs / DT_UNIT_MS))));
@@ -156,6 +165,7 @@ function buildInput(sampleMs) {
   [m.up, m.left, m.forward, m.pitchUp, m.rollLeft, m.yawLeft].forEach((v, i) =>
     view.setFloat32(4 + 4 * i, Number.isFinite(v) ? v : 0, true)
   );
+  view.setFloat32(28, state.travel.x, true);
   return view.buffer;
 }
 
@@ -719,16 +729,53 @@ function sampleDuration(event) {
   return Math.min(event.timeStamp - last, DT_MAX_MS);
 }
 
+// Acceleration along the phone's length with gravity already removed by the system, in the
+// same convention as toWiimoteMotion (positive = towards the top of the phone). Null when the
+// phone does not provide it.
+function linearForward(event, ios) {
+  const a = event.acceleration;
+  if (!a || a.y === null || a.y === undefined)
+    return null;
+  return (ios ? -1 : 1) * a.y;
+}
+
+function newTravel() {
+  return { bias: 0, speed: 0, x: 0 };
+}
+
+// Some games (pulling a pool cue back, thrusting forward) read how far the Wii Remote is from
+// the screen. A phone cannot measure position, but over a short gesture the acceleration,
+// integrated twice, says how far the hand went. Left alone that drifts without bound, so the
+// estimate forgets: a slowly changing offset is subtracted, and speed and distance both decay
+// back to zero within a second or so of the hand stopping. Returns metres, + forward.
+function updateTravel(st, accel, dt) {
+  if (!Number.isFinite(accel) || !(dt > 0))
+    return st.x;
+  dt = Math.min(dt, TRAVEL_MAX_DT);
+  st.bias += (accel - st.bias) * (1 - Math.exp(-dt / TRAVEL_BIAS_TAU));
+  let a = accel - st.bias;
+  if (Math.abs(a) < TRAVEL_NOISE)
+    a = 0;
+  st.speed = (st.speed + a * dt) * Math.exp(-dt / TRAVEL_SPEED_TAU);
+  st.x = (st.x + st.speed * dt) * Math.exp(-dt / TRAVEL_TAU);
+  st.x = Math.max(-TRAVEL_LIMIT, Math.min(TRAVEL_LIMIT, st.x));
+  return st.x;
+}
+
 function onMotion(event) {
   const motion = toWiimoteMotion(event, isIOS());
   if (!motion)
     return;
+  const sampleMs = sampleDuration(event);
+  const forward = linearForward(event, isIOS());
+  if (forward !== null)
+    updateTravel(state.travel, forward, (sampleMs || DEFAULT_SAMPLE_MS) / 1000);
   if (!state.motionSeen) {
     state.motionSeen = true;
     $("no-motion").hidden = true;
   }
   state.motion = motion;
-  sendInput(sampleDuration(event));
+  sendInput(sampleMs);
 }
 
 function isIOS() {
@@ -773,6 +820,7 @@ function onVisibilityChange() {
     state.paused = true;
     releaseAllButtons();
     state.lastMotionTime = null;
+    state.travel = newTravel();
     const socket = state.socket;
     if (socket)
       onDisconnected(socket);

@@ -41,6 +41,8 @@ constexpr float NEUTRAL_ACCEL_UP = 9.80665f;
 constexpr float MAX_ACCEL = 160.0f;
 // ~2000 degrees per second
 constexpr float MAX_GYRO = 35.0f;
+// Metres. Far more than an arm moves.
+constexpr float MAX_TRAVEL = 1.0f;
 
 struct InputFrame
 {
@@ -53,6 +55,9 @@ struct InputFrame
   float gyro_pitch_up = 0;
   float gyro_roll_left = 0;
   float gyro_yaw_left = 0;
+  // Metres the phone moved along its length since it was last at rest, estimated by the page
+  // from the accelerometer. Positive = forward (towards the screen), negative = pulled back.
+  float travel_forward = 0;
   // Seconds this motion sample covers. 0 for frames that only report a button change, which
   // repeat the previous motion values and must not be counted as new motion.
   float dt = 0;

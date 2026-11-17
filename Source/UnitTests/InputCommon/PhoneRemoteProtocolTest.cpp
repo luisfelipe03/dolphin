@@ -36,12 +36,13 @@ void PutF32(std::vector<u8>* out, float value)
   PutU32(out, bits);
 }
 
-std::vector<u8> MakeInput(u16 buttons, const std::array<float, 6>& values)
+std::vector<u8> MakeInput(u16 buttons, const std::array<float, 6>& values, float travel = 0)
 {
   std::vector<u8> out{0x02, 0x00};
   PutU16(&out, buttons);
   for (float v : values)
     PutF32(&out, v);
+  PutF32(&out, travel);
   return out;
 }
 
@@ -76,7 +77,7 @@ TEST(PhoneRemoteProtocol, ParsesInput)
 {
   const auto payload =
       MakeInput(Button::A | Button::Recenter, {1.5f, -2.0f, 3.0f, 0.25f, -0.5f, 0.75f});
-  ASSERT_EQ(payload.size(), 28u);
+  ASSERT_EQ(payload.size(), 32u);
 
   const InputFrame frame = ParseInputOrFail(payload);
   EXPECT_EQ(frame.buttons, 0x0801);
@@ -99,6 +100,18 @@ TEST(PhoneRemoteProtocol, InputCarriesSampleDuration)
 
   payload[1] = 255;
   EXPECT_FLOAT_EQ(ParseInputOrFail(payload).dt, 0.06375f);
+}
+
+// After the six motion values comes how far the phone moved forward (+) or back (-), in metres.
+TEST(PhoneRemoteProtocol, InputCarriesForwardTravel)
+{
+  EXPECT_EQ(ParseInputOrFail(MakeInput(0, {0, 0, 0, 0, 0, 0}, -0.125f)).travel_forward, -0.125f);
+  EXPECT_EQ(ParseInputOrFail(MakeInput(0, {0, 0, 0, 0, 0, 0}, 50.0f)).travel_forward, MAX_TRAVEL);
+  EXPECT_EQ(ParseInputOrFail(MakeInput(0, {0, 0, 0, 0, 0, 0}, -50.0f)).travel_forward, -MAX_TRAVEL);
+  EXPECT_FALSE(
+      ParseClientMessage(MakeInput(0, {0, 0, 0, 0, 0, 0}, std::numeric_limits<float>::quiet_NaN()))
+          .has_value());
+  EXPECT_EQ(InputFrame{}.travel_forward, 0.0f);
 }
 
 TEST(PhoneRemoteProtocol, ParsesPingAndRtt)

@@ -259,3 +259,18 @@ celular em pé para os eixos de um Wii Remote apontado para a TV.
   permitir, os toques do motor háptico disparados por um controle do tipo interruptor.
 - O som só começa depois do toque em "Entrar" (exigência dos navegadores) e volta com
   qualquer toque depois de uma interrupção.
+
+## Adendo: puxar e empurrar o controle
+
+Alguns jogos (sinuca do Wii Play: "pull the Wii Remote straight back") leem a distância do
+controle até a TV pela câmera de infravermelho. O celular não mede posição, mas num gesto
+curto a aceleração sem gravidade (`event.acceleration`), integrada duas vezes, diz quanto a
+mão andou. A página mantém essa estimativa com esquecimento (desconta um desvio lento; a
+velocidade e a distância voltam a zero em cerca de um segundo com a mão parada) e a envia
+como sétimo valor do quadro de entrada (32 bytes), em metros, positivo para a frente.
+O dispositivo expõe `Push` e `Pull` (0 a 1, cheio em 15 cm) e o perfil os liga a
+`Swing/Forward` e `Swing/Backward`, que deslocam o Wii Remote emulado em profundidade (até
+50 cm). A aceleração e a rotação continuam vindo dos sensores reais.
+
+Ajustes no celular: botão ⚙ abre um painel com liga/desliga da vibração e volume do som do
+controle; a vibração simulada (iPhone) começa desligada.

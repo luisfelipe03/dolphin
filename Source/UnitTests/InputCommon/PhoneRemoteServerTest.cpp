@@ -76,7 +76,7 @@ std::vector<u8> HelloBytes(u8 n)
 std::vector<u8> InputBytes(u16 buttons, float accel_left)
 {
   std::vector<u8> out{0x02, 0x00, static_cast<u8>(buttons), static_cast<u8>(buttons >> 8)};
-  const std::array<float, 6> values{NEUTRAL_ACCEL_UP, accel_left, 0, 0, 0, 0};
+  const std::array<float, 7> values{NEUTRAL_ACCEL_UP, accel_left, 0, 0, 0, 0, 0};
   for (float v : values)
   {
     u32 bits;

@@ -33,7 +33,7 @@ enum ServerType : u8
 };
 
 constexpr size_t HELLO_SIZE = 17;
-constexpr size_t INPUT_SIZE = 28;
+constexpr size_t INPUT_SIZE = 32;
 constexpr size_t PING_SIZE = 5;
 constexpr size_t RTT_SIZE = 3;
 
@@ -71,7 +71,8 @@ std::optional<ClientMessage> ParseInput(std::span<const u8> data)
                   ReadClampedFloat(data, 12, MAX_ACCEL, &frame.accel_forward) &&
                   ReadClampedFloat(data, 16, MAX_GYRO, &frame.gyro_pitch_up) &&
                   ReadClampedFloat(data, 20, MAX_GYRO, &frame.gyro_roll_left) &&
-                  ReadClampedFloat(data, 24, MAX_GYRO, &frame.gyro_yaw_left);
+                  ReadClampedFloat(data, 24, MAX_GYRO, &frame.gyro_yaw_left) &&
+                  ReadClampedFloat(data, 28, MAX_TRAVEL, &frame.travel_forward);
   if (!ok)
     return std::nullopt;
   return frame;
