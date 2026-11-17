@@ -95,8 +95,9 @@ const MODE_HORIZONTAL = "horizontal";
 const MODE_NUNCHUK = "nunchuk";
 const MODES = [MODE_VERTICAL, MODE_HORIZONTAL, MODE_NUNCHUK];
 const MODE_LABELS = { vertical: "Vertical", horizontal: "Horizontal", nunchuk: "Nunchuk" };
-// The stick is fully deflected this far from where the thumb landed, as a fraction of its area.
-const STICK_RADIUS_FRACTION = 0.32;
+// Below this deflection (fraction of full) the stick reads as centred, so a resting thumb does
+// not drift; past it the range is stretched back to the full 0..1.
+const STICK_DEAD_ZONE = 0.06;
 
 // The layout the mode button switches to next.
 function nextMode(mode) {
@@ -697,35 +698,73 @@ function updateButtons() {
   sendInput();
 }
 
-// Where the stick is for a thumb that moved (dx, dy) screen pixels from where it landed. In
-// the rotated layout the controller is drawn turned 90° clockwise inside a portrait page, so
-// the player's right is down the page and the player's up is towards the page's right.
+// The largest deflection in direction `angle` (radians) inside an octagonal gate whose corners,
+// at 0°, 45°, 90°…, are at 1: the shape of the real Nunchuk's gate and of Dolphin's.
+function octagonRadius(angle) {
+  const eighth = Math.PI / 4;
+  const within = ((angle % eighth) + eighth) % eighth;
+  return Math.cos(eighth / 2) / Math.cos(within - eighth / 2);
+}
+
+// Where the stick is for a thumb at (dx, dy) screen pixels from the centre of the gate, with full
+// deflection `radius` pixels away. In the rotated layout the controller is drawn turned 90°
+// clockwise inside a portrait page, so the player's right is down the page and the player's up
+// is towards the page's right.
 function stickVector(dx, dy, radius, rotated) {
   if (!(radius > 0))
     return { x: 0, y: 0 };
-  let x = (rotated ? dy : dx) / radius;
-  let y = (rotated ? dx : -dy) / radius;
+  const x = (rotated ? dy : dx) / radius;
+  const y = (rotated ? dx : -dy) / radius;
   const length = Math.hypot(x, y);
-  if (length > 1) {
-    x /= length;
-    y /= length;
-  }
-  return { x, y };
+  if (length <= STICK_DEAD_ZONE)
+    return { x: 0, y: 0 };
+  const angle = Math.atan2(y, x);
+  const limit = octagonRadius(angle);
+  const magnitude = Math.min((length - STICK_DEAD_ZONE) / (1 - STICK_DEAD_ZONE), limit);
+  return { x: Math.cos(angle) * magnitude, y: Math.sin(angle) * magnitude };
 }
 
 function setStick(x, y) {
   state.stick = { x, y };
-  // The knob is drawn in the layout's own (unrotated) coordinates.
-  const knob = $("knob");
-  knob.style.setProperty("--stick-x", x.toFixed(3));
-  knob.style.setProperty("--stick-y", y.toFixed(3));
+  // Send first: what the game sees matters more than the drawing.
   sendInput();
+  // The knob is drawn in the layout's own (unrotated) coordinates, where right and up are the
+  // player's. Setting the transform directly avoids restyling the page on every move.
+  const travel = state.stickPointer ? state.stickPointer.travel : 0;
+  $("knob").style.transform =
+      `translate3d(calc(-50% + ${(x * travel).toFixed(1)}px), calc(-50% - ${(y * travel).toFixed(1)}px), 0)`;
+}
+
+// Starts tracking `e`'s finger on the stick. The value follows the finger's position relative to
+// the centre of the gate, from the moment it lands: no need to drag before the stick responds.
+function grabStick(e) {
+  const gate = $("gate").getBoundingClientRect();
+  const knob = $("knob").getBoundingClientRect();
+  const gateSize = Math.min(gate.width, gate.height);
+  const knobSize = Math.min(knob.width, knob.height);
+  state.stickPointer = {
+    id: e.pointerId,
+    x: gate.left + gate.width / 2,
+    y: gate.top + gate.height / 2,
+    // Full deflection where the knob touches the gate.
+    radius: Math.max((gateSize - knobSize) / 2, 1),
+    travel: Math.max((gateSize - knobSize) / 2, 0),
+  };
+  moveStick(e);
+}
+
+function moveStick(e) {
+  const held = state.stickPointer;
+  const v = stickVector(e.clientX - held.x, e.clientY - held.y, held.radius,
+                        document.body.classList.contains("rotated"));
+  if (v.x !== state.stick.x || v.y !== state.stick.y)
+    setStick(v.x, v.y);
 }
 
 function releaseStick() {
-  state.stickPointer = null;
   if (state.stick.x !== 0 || state.stick.y !== 0)
     setStick(0, 0);
+  state.stickPointer = null;
 }
 
 function releaseAllButtons() {
@@ -740,19 +779,12 @@ function setupButtons() {
   // Fingers are tracked on the whole pad rather than per button, so a thumb can slide from A
   // onto A+B or B without lifting, and each finger presses whatever is under it right now.
   pad.addEventListener("pointerdown", (e) => {
-    // The stick takes the first finger that lands on its area; the stick's centre is wherever
-    // that finger landed, so the thumb does not have to find a spot.
+    // The stick takes the first finger that lands anywhere on its area, which is larger than
+    // the gate drawn in it so the thumb does not have to be precise.
     const under = document.elementFromPoint(e.clientX, e.clientY);
-    const stick = under ? under.closest("#stick") : null;
-    if (stick && state.stickPointer === null) {
+    if (under && under.closest("#stick") && state.stickPointer === null) {
       e.preventDefault();
-      const box = stick.getBoundingClientRect();
-      state.stickPointer = {
-        id: e.pointerId,
-        x: e.clientX,
-        y: e.clientY,
-        radius: Math.min(box.width, box.height) * STICK_RADIUS_FRACTION,
-      };
+      grabStick(e);
       return;
     }
     const button = buttonAt(e.clientX, e.clientY);
@@ -763,11 +795,8 @@ function setupButtons() {
     updateButtons();
   });
   pad.addEventListener("pointermove", (e) => {
-    const held = state.stickPointer;
-    if (held && held.id === e.pointerId) {
-      const v = stickVector(e.clientX - held.x, e.clientY - held.y, held.radius,
-                            document.body.classList.contains("rotated"));
-      setStick(v.x, v.y);
+    if (state.stickPointer && state.stickPointer.id === e.pointerId) {
+      moveStick(e);
       return;
     }
     if (!state.pointers.has(e.pointerId))

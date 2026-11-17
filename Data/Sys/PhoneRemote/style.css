@@ -254,29 +254,48 @@ body.nunchuk .layout.nunchuk {
   font-size: 20px;
 }
 
-/* The whole area is the stick: its centre is wherever the thumb lands. */
+/* The stick's touch area: larger than the gate, which sits in its middle. */
 .stick {
   position: relative;
   flex: 1;
   min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: var(--surface);
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Octagonal gate, like the real Nunchuk's: a light rim around a darker well. */
+.gate {
+  --octagon: polygon(29.3% 0, 70.7% 0, 100% 29.3%, 100% 70.7%, 70.7% 100%, 29.3% 100%,
+                     0 70.7%, 0 29.3%);
+  position: relative;
+  width: min(150px, 70cqh);
+  aspect-ratio: 1;
+  clip-path: var(--octagon);
+  background: var(--border);
+  pointer-events: none;
+}
+
+.gate::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  clip-path: var(--octagon);
+  background: var(--bg);
 }
 
 .knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 76px;
-  height: 76px;
-  border: 1px solid var(--border);
+  width: 46%;
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--surface-pressed);
+  background: radial-gradient(circle at 50% 40%, #4a4e57 0 38%, #33363d 39% 100%);
+  box-shadow: 0 0 0 2px #2a2d33, 0 3px 6px rgba(0, 0, 0, 0.5);
   pointer-events: none;
-  transform: translate(calc(-50% + var(--stick-x, 0) * 34px),
-                       calc(-50% - var(--stick-y, 0) * 34px));
+  transform: translate3d(-50%, -50%, 0);
+  will-change: transform;
 }
 
 body.horizontal .layout.landscape {
