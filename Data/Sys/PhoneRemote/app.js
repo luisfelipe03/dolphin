@@ -273,7 +273,9 @@ const VOLUME_STEP = 0.1;
 // Sensitivities are percentages, changed 10 at a time. 100 is the Wii's own behaviour.
 const POINTER_MIN = 30;
 const POINTER_MAX = 200;
-const PULL_MIN = 50;
+// 0 turns the pull off: games that are thrown or swung (skipping stones, bowling) move the
+// phone forwards and backwards too, and must not get a pull on top of the real motion.
+const PULL_MIN = 0;
 const PULL_MAX = 200;
 const PERCENT_STEP = 10;
 
@@ -307,6 +309,10 @@ function stepPercent(value, direction, min, max) {
   return Math.min(Math.max(next, min), max);
 }
 
+function pullLabel(pull) {
+  return pull === 0 ? "Desligado" : pull + "%";
+}
+
 function canVibrate() {
   return typeof navigator.vibrate === "function";
 }
@@ -336,7 +342,7 @@ function showSettings() {
   $("rumble-toggle").classList.toggle("on", settings.rumble);
   $("volume-value").textContent = Math.round(settings.volume * 100) + "%";
   $("pointer-value").textContent = settings.pointer + "%";
-  $("pull-value").textContent = settings.pull + "%";
+  $("pull-value").textContent = pullLabel(settings.pull);
 }
 
 function applySettings() {
